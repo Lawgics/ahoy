@@ -66,6 +66,9 @@ const confirmDialogCancel = $('#confirmDialogCancel');
 const resolutionSel = $('#resolution');
 const fpsSel = $('#fps');
 const fontFamilyEl = $('#fontFamily');
+const fontFamilyPresetEl = $('#fontFamilyPreset');
+const fontFamilyCustomWrap = $('#fontFamilyCustomWrap');
+const fontPreviewEl = $('#fontPreview');
 const fontSizeEl = $('#fontSize');
 const enableFadeEl = $('#enableFade');
 const enableGrainEl = $('#enableGrain');
@@ -88,6 +91,106 @@ let exportResultUrl = null;
 let canvasTextEditEl = null;
 let canvasTextEditCardIdx = null;
 let isRestoringProject = false;
+
+const DEFAULT_FONT_STACK = 'Helvetica Neue, Arial, sans-serif';
+const FONT_PRESETS = [
+  { id: 'default', label: 'Default (Adult Swim)', value: DEFAULT_FONT_STACK },
+  { id: 'arial', label: 'Arial', value: 'Arial, Helvetica, sans-serif' },
+  { id: 'helvetica', label: 'Helvetica', value: 'Helvetica, Arial, sans-serif' },
+  { id: 'verdana', label: 'Verdana', value: 'Verdana, Geneva, sans-serif' },
+  { id: 'trebuchet', label: 'Trebuchet MS', value: '"Trebuchet MS", Helvetica, sans-serif' },
+  { id: 'segoe', label: 'Segoe UI', value: '"Segoe UI", system-ui, sans-serif' },
+  { id: 'system', label: 'System UI', value: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
+  { id: 'georgia', label: 'Georgia', value: 'Georgia, "Times New Roman", serif' },
+  { id: 'times', label: 'Times New Roman', value: '"Times New Roman", Times, serif' },
+  { id: 'courier', label: 'Courier New', value: '"Courier New", Courier, monospace' },
+  { id: 'consolas', label: 'Consolas', value: 'Consolas, "Courier New", monospace' },
+  { id: 'impact', label: 'Impact', value: 'Impact, Haettenschweiler, sans-serif' },
+  { id: 'arial-black', label: 'Arial Black', value: '"Arial Black", Gadget, sans-serif' },
+  { id: 'comic', label: 'Comic Sans MS', value: '"Comic Sans MS", "Comic Sans", cursive' },
+  { id: 'custom', label: 'Custom…', value: null },
+];
+
+function getFontPresetById(id) {
+  return FONT_PRESETS.find((p) => p.id === id) || FONT_PRESETS[0];
+}
+
+function matchFontPresetId(stack, { allowEmptyAsDefault = false } = {}) {
+  const s = (stack || '').trim();
+  if (!s) return allowEmptyAsDefault ? 'card-default' : 'default';
+  const found = FONT_PRESETS.find((p) => p.value && p.value === s);
+  return found ? found.id : 'custom';
+}
+
+function fillFontPresetSelect(selectEl, { includeCardDefault = false } = {}) {
+  if (!selectEl) return;
+  selectEl.innerHTML = '';
+  if (includeCardDefault) {
+    const opt = document.createElement('option');
+    opt.value = 'card-default';
+    opt.textContent = 'Default (Text style)';
+    selectEl.appendChild(opt);
+  }
+  for (const p of FONT_PRESETS) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.label;
+    if (p.value) opt.style.fontFamily = p.value;
+    selectEl.appendChild(opt);
+  }
+}
+
+function syncGlobalFontPickerFromValue() {
+  if (!fontFamilyPresetEl || !fontFamilyEl) return;
+  const stack = fontFamilyEl.value.trim() || DEFAULT_FONT_STACK;
+  fontFamilyEl.value = stack;
+  const presetId = matchFontPresetId(stack);
+  fontFamilyPresetEl.value = presetId;
+  const isCustom = presetId === 'custom';
+  if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = !isCustom;
+  if (fontPreviewEl) {
+    fontPreviewEl.style.fontFamily = stack;
+    fontPreviewEl.textContent = 'Ahoy.';
+  }
+}
+
+function applyGlobalFontPreset(presetId) {
+  if (!fontFamilyEl || !fontFamilyPresetEl) return;
+  const preset = getFontPresetById(presetId);
+  if (preset.id === 'custom') {
+    if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = false;
+    if (!fontFamilyEl.value.trim()) fontFamilyEl.value = DEFAULT_FONT_STACK;
+  } else {
+    fontFamilyEl.value = preset.value || DEFAULT_FONT_STACK;
+    if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = true;
+  }
+  fontFamilyPresetEl.value = preset.id === 'custom' ? 'custom' : preset.id;
+  if (fontPreviewEl) {
+    fontPreviewEl.style.fontFamily = fontFamilyEl.value;
+    fontPreviewEl.textContent = 'Ahoy.';
+  }
+}
+
+function initFontPicker() {
+  fillFontPresetSelect(fontFamilyPresetEl);
+  if (!fontFamilyEl.value.trim()) fontFamilyEl.value = DEFAULT_FONT_STACK;
+  syncGlobalFontPickerFromValue();
+
+  fontFamilyPresetEl?.addEventListener('change', () => {
+    applyGlobalFontPreset(fontFamilyPresetEl.value);
+    updateMeta();
+    refreshCanvasFromSettings();
+    scheduleSaveProject();
+  });
+
+  fontFamilyEl?.addEventListener('input', () => {
+    if (fontFamilyPresetEl) fontFamilyPresetEl.value = 'custom';
+    if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = false;
+    if (fontPreviewEl) {
+      fontPreviewEl.style.fontFamily = fontFamilyEl.value.trim() || DEFAULT_FONT_STACK;
+    }
+  });
+}
 
 const PRESET_OPTIONS = `
   <option value="top-left">Top Left</option>
@@ -549,6 +652,7 @@ function getSettingsForStorage() {
 function applyTextSettingsFromStorage(s) {
   if (!s) return;
   if (fontFamilyEl && s.fontFamily != null) fontFamilyEl.value = s.fontFamily;
+  syncGlobalFontPickerFromValue();
   if (fontSizeEl && s.fontSize != null) fontSizeEl.value = s.fontSize;
   if (enableFadeEl) enableFadeEl.checked = !!s.enableFade;
   if (enableGrainEl) enableGrainEl.checked = !!s.enableGrain;
@@ -1060,13 +1164,21 @@ function deselectCard() {
   }
 }
 
-function setSelectedCard(idx) {
+function setSelectedCard(idx, { rebuild = true } = {}) {
   if (!Number.isFinite(idx) || idx < 0 || idx >= cards.length) return;
   if (isShowingExportResult()) returnToEditor();
+  const changed = selectedCardIndex !== idx;
   selectedCardIndex = idx;
   lastSelectedCardIndex = idx;
-  renderCardsUI();
   scheduleSaveProject();
+  if (rebuild) {
+    renderCardsUI();
+  } else if (changed && cardsEl) {
+    cardsEl.querySelectorAll('.cardItem').forEach((el) => {
+      const i = Number(el.dataset.cardIndex);
+      el.classList.toggle('cardItem-selected', i === idx);
+    });
+  }
   if (!isPreviewing) {
     refreshEditView();
     setStatus(`Editing card ${idx + 1}. Drag text or image in the preview.`);
@@ -1204,7 +1316,7 @@ btnBackToEditor?.addEventListener('click', () => {
 function getSettings() {
   const [w, h] = resolutionSel.value.split('x').map(n => parseInt(n, 10));
   const fps = parseInt(fpsSel.value, 10);
-  const fontFamily = fontFamilyEl.value.trim() || 'Helvetica Neue, Arial, sans-serif';
+  const fontFamily = fontFamilyEl?.value.trim() || DEFAULT_FONT_STACK;
   const fontSize = clamp(parseInt(fontSizeEl.value, 10) || 96, 12, 200);
   const enableFade = !!enableFadeEl.checked;
   const enableGrain = !!enableGrainEl.checked;
@@ -1212,7 +1324,7 @@ function getSettings() {
 }
 
 function getDefaultTextStyle() {
-  const fontFamily = fontFamilyEl.value.trim() || 'Helvetica Neue, Arial, sans-serif';
+  const fontFamily = fontFamilyEl?.value.trim() || DEFAULT_FONT_STACK;
   const fontSize = clamp(parseInt(fontSizeEl.value, 10) || 96, 12, 200);
   return { fontFamily, fontSize };
 }
@@ -2237,11 +2349,11 @@ const ICON_DUP = `
   <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" stroke="currentColor" stroke-width="2"/>
 </svg>`;
 const ICON_DEL = `
-<svg viewBox="0 0 24 24" fill="none">
-  <path d="M6 7h12" stroke="currentColor" stroke-width="2"/>
-  <path d="M10 11v7M14 11v7" stroke="currentColor" stroke-width="2"/>
-  <path d="M9 7l1-2h4l1 2" stroke="currentColor" stroke-width="2"/>
-  <path d="M7 7l1 14h8l1-14" stroke="currentColor" stroke-width="2"/>
+<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <path d="M4 7h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18 7l-.8 12.2A2 2 0 0 1 15.2 21H8.8a2 2 0 0 1-2-1.8L6 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
 </svg>`;
 const ICON_GRIP = `
 <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -2274,7 +2386,7 @@ function renderCardsUI() {
         <div class="cardIdx">Card ${idx + 1}${idx === selectedCardIndex ? ' · editing' : ''}</div>
         <div class="iconRow">
           <button class="iconBtn" data-act="dup" title="Duplicate">${ICON_DUP}</button>
-          <button class="iconBtn" data-act="del" title="Delete">${ICON_DEL}</button>
+          <button class="iconBtn iconBtn-danger" data-act="del" title="Delete card" aria-label="Delete card">${ICON_DEL}</button>
         </div>
       </div>
 
@@ -2302,21 +2414,25 @@ function renderCardsUI() {
       <div class="fontRow">
         <label>
           Font override
-          <input data-field="font-family" type="text" placeholder="Default" />
+          <select data-field="font-family-preset"></select>
         </label>
         <label>
           Size override
           <input data-field="font-size" type="number" min="12" max="200" placeholder="Default" />
         </label>
       </div>
-      <div class="hint cardFontHint">Leave blank to use Text style defaults for this card.</div>
+      <label class="fontCustomWrap" data-field="font-family-custom-wrap" hidden>
+        Custom font
+        <input data-field="font-family" type="text" placeholder="e.g. Futura, Helvetica, sans-serif" />
+      </label>
+      <div class="hint cardFontHint">Leave font on Default to use Text style. Custom lets you type any CSS font stack.</div>
 
       <div class="cardError" data-field="error" style="display:none;">Cannot be empty — add text or an image.</div>
 
       <div class="cardImageRow">
         <div class="cardImageControls">
           <input data-field="image" type="file" accept="image/*" />
-          <button type="button" class="btn small secondary" data-act="browse">Browse image</button>
+          <button type="button" class="btn small secondary" data-act="browse">Add image</button>
           <button type="button" class="btn small secondary" data-act="clear-image" style="display:none;">Clear</button>
         </div>
         <span class="cardImageName" data-field="image-name">No image</span>
@@ -2342,6 +2458,8 @@ function renderCardsUI() {
     const dur = wrap.querySelector('input[data-field="duration"]');
     const durationSuggestVal = wrap.querySelector('[data-field="duration-suggest-val"]');
     const textPresetSel = wrap.querySelector('select[data-field="text-preset"]');
+    const fontFamilyPreset = wrap.querySelector('select[data-field="font-family-preset"]');
+    const fontFamilyCustomWrapEl = wrap.querySelector('[data-field="font-family-custom-wrap"]');
     const fontFamilyInput = wrap.querySelector('input[data-field="font-family"]');
     const fontSizeInput = wrap.querySelector('input[data-field="font-size"]');
     const imagePresetSel = wrap.querySelector('select[data-field="image-preset"]');
@@ -2414,11 +2532,27 @@ function renderCardsUI() {
     autosizeTA(ta);
 
     dur.value = Number(c.duration || 0).toString();
+    fillFontPresetSelect(fontFamilyPreset, { includeCardDefault: true });
     textPresetSel.value = c.pos?.preset || 'center';
     fontFamilyInput.value = (c.fontFamily || '').trim();
     fontSizeInput.value = Number.isFinite(Number(c.fontSize)) && Number(c.fontSize) > 0
       ? String(c.fontSize)
       : '';
+
+    const syncCardFontPickerUi = () => {
+      const family = (cards[idx].fontFamily || '').trim();
+      if (!fontFamilyPreset) return;
+      if (!family) {
+        fontFamilyPreset.value = 'card-default';
+        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = true;
+        return;
+      }
+      const presetId = matchFontPresetId(family);
+      fontFamilyPreset.value = presetId;
+      if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = presetId !== 'custom';
+      if (presetId === 'custom') fontFamilyInput.value = family;
+    };
+    syncCardFontPickerUi();
     if (c.image?.el) {
       imagePresetSel.value = getImagePos(c).preset;
       imageScale.value = String(getImageScalePct(c));
@@ -2497,9 +2631,22 @@ function renderCardsUI() {
     });
 
     const syncCardFontFromInputs = () => {
-      const family = fontFamilyInput.value.trim();
+      const presetId = fontFamilyPreset?.value || 'card-default';
+      if (presetId === 'card-default') {
+        cards[idx].fontFamily = undefined;
+        fontFamilyInput.value = '';
+        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = true;
+      } else if (presetId === 'custom') {
+        const family = fontFamilyInput.value.trim();
+        cards[idx].fontFamily = family || undefined;
+        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = false;
+      } else {
+        const preset = getFontPresetById(presetId);
+        cards[idx].fontFamily = preset.value || undefined;
+        fontFamilyInput.value = preset.value || '';
+        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = true;
+      }
       const size = Number(fontSizeInput.value);
-      cards[idx].fontFamily = family || undefined;
       if (Number.isFinite(size) && size > 0) cards[idx].fontSize = clamp(size, 12, 200);
       else delete cards[idx].fontSize;
       wrap.classList.toggle('cardItem-customFont', cardUsesCustomTextStyle(cards[idx]));
@@ -2507,13 +2654,33 @@ function renderCardsUI() {
       if (!isPreviewing) redrawIdle();
     };
 
-    fontFamilyInput.addEventListener('input', syncCardFontFromInputs);
+    fontFamilyPreset?.addEventListener('change', () => {
+      if (fontFamilyPreset.value === 'custom') {
+        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = false;
+        if (!fontFamilyInput.value.trim() && cards[idx].fontFamily) {
+          fontFamilyInput.value = cards[idx].fontFamily;
+        }
+      }
+      syncCardFontFromInputs();
+    });
+    fontFamilyInput.addEventListener('input', () => {
+      if (fontFamilyPreset) fontFamilyPreset.value = 'custom';
+      if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = false;
+      syncCardFontFromInputs();
+    });
     fontSizeInput.addEventListener('input', syncCardFontFromInputs);
     wrap.classList.toggle('cardItem-customFont', cardUsesCustomTextStyle(c));
 
     wrap.addEventListener('click', (e) => {
       if (e.target.closest('.cardDragHandle,button,input,textarea,select,label,.sliderRow,.durationSuggestVal')) return;
       setSelectedCard(idx);
+    });
+
+    // Clicking into text/duration/etc. should select this card without rebuilding (keeps focus)
+    wrap.addEventListener('focusin', (e) => {
+      if (!e.target.closest('input, textarea, select')) return;
+      if (selectedCardIndex === idx) return;
+      setSelectedCard(idx, { rebuild: false });
     });
 
     dragHandle.addEventListener('dragstart', (e) => {
@@ -2572,18 +2739,27 @@ function loadExampleCards() {
   cards.forEach(revokeCardImage);
   cards = [
     { text: 'Ahoy.', duration: 2.0, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false } },
-    { text: 'Got something to tell you.', duration: 2.5, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false } },
-    { text: 'Server maintenance. Sunday. 2-4am.', duration: 3.0, pos: { preset: 'center', x: 0.5, y: 0.48, dvd: false } },
-    { text: 'Sorry for intruding on the free content I\'m providing.', duration: 3.0, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false } },
+    { text: 'Server maintenance. Sunday. 2-4am.', duration: 3.0, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false } },
+    {
+      text: 'Sorry for interrupting the free movies. Devastating, I know.',
+      duration: 5.0,
+      pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false },
+    },
+    { text: 'You\'ll be alright.', duration: 2.0, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false } },
     {
       text: '[ahoy]',
       duration: 3.5,
-      pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false },
-      fontSize: 96,
+      // Leave a clear gap under the centered dog
+      pos: { preset: 'custom', x: 0.5, y: 0.80, dvd: false },
+      fontSize: 44,
     },
   ];
   selectedCardIndex = 0;
   lastSelectedCardIndex = 0;
+  setCardImageFromUrl(cards[4], './assets/example-pirate-dog.png', 'pirate-dog.png', {
+    scale: 56,
+    pos: { preset: 'center', x: 0.5, y: 0.5 },
+  });
   renderCardsUI();
   if (!isPreviewing) redrawIdle();
   scheduleSaveProject();
@@ -3187,6 +3363,7 @@ resolutionSel?.addEventListener('change', () => {
 });
 
 async function initApp() {
+  initFontPicker();
   initFontResolutionTracking();
   syncBgVideoControls();
   syncAudioUi();
@@ -3197,6 +3374,7 @@ async function initApp() {
 
   initTemplatesPanel();
   await refreshTemplatesUi();
+  syncGlobalFontPickerFromValue();
 
   updateMeta();
   updateActionButtons();

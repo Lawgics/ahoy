@@ -104,13 +104,20 @@
             <div class="grid2">
               <label>
                 Font family
-                <input id="fontFamily" type="text" value="Helvetica Neue, Arial, sans-serif" />
+                <select id="fontFamilyPreset"></select>
               </label>
 
               <label>
                 Font size (px)
                 <input id="fontSize" type="number" min="12" max="200" value="96" />
               </label>
+
+              <label id="fontFamilyCustomWrap" class="fontCustomWrap" hidden>
+                Custom font
+                <input id="fontFamily" type="text" value="Helvetica Neue, Arial, sans-serif" placeholder="e.g. Futura, Helvetica, sans-serif" />
+              </label>
+
+              <div id="fontPreview" class="fontPreview" aria-hidden="true">Ahoy.</div>
 
               <label class="check">
                 <input id="enableFade" type="checkbox" />
@@ -123,8 +130,8 @@
               </label>
             </div>
             <div class="hint">
-              Default text style for new cards. Override font or size on individual cards below.
-              Fade applies when cards appear. Grain is a light texture over the full frame.
+              Default text style for cards. Pick a font above (shown in its own typeface), or choose Custom to type a CSS font stack.
+              Override font or size on individual cards. Fade applies when cards appear. Grain is a light texture over the full frame.
             </div>
           </div>
         </div>

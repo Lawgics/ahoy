@@ -116,7 +116,7 @@ For the most reliable **Export MP4** experience (especially in Firefox), use the
 2. For each card:
    - Type your **Text** (or leave blank if the card is image-only)
    - Set **Seconds** (or click **Suggested: X.Xs** to apply the recommended time)
-   - Optionally **Browse image** to add a picture
+   - Optionally **Add image** to add a picture
    - Optionally set **Font override** / **Size override** for that card only
    - Use **Text position** / **Image position** dropdowns, or click the card and **drag in the preview**
 3. Use the **grip** (six dots) on a card to drag and reorder cards.

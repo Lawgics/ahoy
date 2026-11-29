@@ -85,7 +85,11 @@ const settingsOutputForm = $('#settingsOutputForm');
 const settingsOutputFolder = $('#settingsOutputFolder');
 const settingsOutputStatus = $('#settingsOutputStatus');
 const btnSaveOutputFolder = $('#btnSaveOutputFolder');
-const btnClearOutputFolder = $('#btnClearOutputFolder');
+const btnTestOutputFolder = $('#btnTestOutputFolder');
+const settingsOutputEnabled = $('#settingsOutputEnabled');
+const settingsOutputEnabledText = $('#settingsOutputEnabledText');
+const settingsOutputRequired = $('#settingsOutputRequired');
+const settingsOutputTest = $('#settingsOutputTest');
 
 const STORAGE_KEY = 'ahoy-draft-v1';
 const DRAFT_VERSION = 2;
@@ -764,7 +768,7 @@ const EXPORT_DEST_BROWSER = 'Exports download to your browser.';
 const EXPORT_DEST_FOLDER = 'Exports are saved to the output folder only. Download a copy from Library → Exports.';
 
 function outputFolderActive() {
-  return !!(storage.isServer() && serverSettings?.outputFolder && serverSettings.outputRootAvailable);
+  return !!(storage.isServer() && serverSettings?.outputActive);
 }
 
 function syncExportNameHint() {
@@ -3969,23 +3973,52 @@ function setSettingsStatus(msg, { error = false } = {}) {
 function describeOutputSettings(s) {
   if (!s.outputRootAvailable) {
     return {
-      msg: `${s.outputRoot} is not mounted, so this is off. ${EXPORT_DEST_BROWSER} Add a volume such as "/path/to/plex/prerolls:${s.outputRoot}" to your compose file and recreate the container.`,
-      error: !!s.outputFolder,
+      msg: `${s.outputRoot} isn't mounted, so exports download to your browser. Add a volume for ${s.outputRoot} in your compose file (for example "- /path/on/host:${s.outputRoot}") and recreate the container.`,
+      error: s.outputEnabled,
     };
   }
-  if (s.outputFolder) return { msg: `On: ${s.outputFolder}. ${EXPORT_DEST_FOLDER}` };
-  return { msg: `Off. ${EXPORT_DEST_BROWSER} To save them on the server instead, enter ${s.outputRoot} or a folder inside it (for example ${s.outputRoot}/prerolls).` };
+  if (s.outputEnabled && !s.outputFolder) {
+    return { msg: `On, but no folder path is saved, so exports still download to your browser. Enter a path inside ${s.outputRoot} and Save.`, error: true };
+  }
+  if (s.outputEnabled) return { msg: `On: ${s.outputFolder}. ${EXPORT_DEST_FOLDER}` };
+  const saved = s.outputFolder ? ` Saved folder: ${s.outputFolder}.` : '';
+  return { msg: `Off. ${EXPORT_DEST_BROWSER}${saved}` };
+}
+
+function setOutputTestResult(msg, ok) {
+  if (!settingsOutputTest) return;
+  settingsOutputTest.hidden = !msg;
+  settingsOutputTest.textContent = msg || '';
+  settingsOutputTest.classList.toggle('settingsStatus-ok', !!msg && ok);
+  settingsOutputTest.classList.toggle('settingsStatus-error', !!msg && !ok);
+}
+
+function syncOutputControls() {
+  const s = serverSettings;
+  const on = !!s?.outputEnabled;
+  settingsOutputEnabled.checked = on;
+  settingsOutputEnabledText.textContent = on ? 'On' : 'Off';
+  const missing = on && !s?.outputFolder;
+  settingsOutputFolder.classList.toggle('settingsInvalid', missing);
+  settingsOutputFolder.setAttribute('aria-invalid', missing ? 'true' : 'false');
+  settingsOutputRequired.hidden = !missing;
+  if (s) {
+    const { msg, error } = describeOutputSettings(s);
+    setSettingsStatus(msg, { error });
+  }
+  syncExportNameHint();
 }
 
 async function renderSettings() {
   if (!settingsOutputForm) return;
   const server = storage.isServer();
-  settingsOutputFolder.disabled = !server;
-  btnSaveOutputFolder.disabled = !server;
-  btnClearOutputFolder.disabled = !server;
+  for (const c of [settingsOutputFolder, btnSaveOutputFolder, btnTestOutputFolder, settingsOutputEnabled]) c.disabled = !server;
   if (!server) {
     settingsOutputFolder.value = '';
-    settingsOutputFolder.placeholder = '/output/prerolls';
+    settingsOutputFolder.placeholder = '/output';
+    settingsOutputEnabled.checked = false;
+    settingsOutputEnabledText.textContent = 'Off';
+    settingsOutputRequired.hidden = true;
     setSettingsStatus(`Needs the ahoy server (Docker or the Node server). ${EXPORT_DEST_BROWSER} A copy is also kept in this browser under Library → Exports.`);
     return;
   }
@@ -3996,33 +4029,64 @@ async function renderSettings() {
     return;
   }
   if (document.activeElement !== settingsOutputFolder) settingsOutputFolder.value = serverSettings.outputFolder || '';
-  settingsOutputFolder.placeholder = `${serverSettings.outputRoot}/prerolls`;
-  const { msg, error } = describeOutputSettings(serverSettings);
-  setSettingsStatus(msg, { error });
-  syncExportNameHint();
+  settingsOutputFolder.placeholder = `${serverSettings.outputRoot} or ${serverSettings.outputRoot}/bumps`;
+  syncOutputControls();
 }
 
-async function saveOutputFolder(value) {
+async function saveOutputSettings(patch, okMessage) {
   btnSaveOutputFolder.disabled = true;
+  settingsOutputEnabled.disabled = true;
   try {
-    serverSettings = await storage.saveServerSettings({ outputFolder: value });
-    settingsOutputFolder.value = serverSettings.outputFolder || '';
-    const { msg, error } = describeOutputSettings(serverSettings);
-    setSettingsStatus(msg, { error });
-    toast(serverSettings.outputFolder ? 'Output folder saved.' : 'Output folder turned off.');
-    syncExportNameHint();
+    serverSettings = await storage.saveServerSettings(patch);
+    if (patch.outputFolder !== undefined) settingsOutputFolder.value = serverSettings.outputFolder || '';
+    setOutputTestResult('');
+    syncOutputControls();
+    if (okMessage) toast(okMessage(serverSettings));
+    return true;
   } catch (err) {
+    syncOutputControls();
     setSettingsStatus(err?.message || String(err), { error: true });
+    return false;
   } finally {
     btnSaveOutputFolder.disabled = false;
+    settingsOutputEnabled.disabled = false;
   }
 }
 
 settingsOutputForm?.addEventListener('submit', (e) => {
   e.preventDefault();
-  saveOutputFolder(settingsOutputFolder.value.trim());
+  const value = settingsOutputFolder.value.trim();
+  if (!value && serverSettings?.outputEnabled) {
+    syncOutputControls();
+    setOutputTestResult('Folder path is required.', false);
+    settingsOutputFolder.focus();
+    return;
+  }
+  saveOutputSettings({ outputFolder: value }, (s) => (s.outputFolder ? `Output folder saved: ${s.outputFolder}` : 'Output folder path cleared.'));
 });
-btnClearOutputFolder?.addEventListener('click', () => saveOutputFolder(''));
+
+settingsOutputEnabled?.addEventListener('change', () => {
+  const on = settingsOutputEnabled.checked;
+  saveOutputSettings({ outputEnabled: on }, (s) => {
+    if (!on) return 'Output folder off. Exports download to your browser.';
+    return s.outputActive ? `Output folder on: ${s.outputFolder}` : 'Output folder on. Add a folder path to use it.';
+  });
+});
+
+btnTestOutputFolder?.addEventListener('click', async () => {
+  const value = settingsOutputFolder.value.trim();
+  if (!value) { setOutputTestResult('Folder path is required.', false); settingsOutputFolder.focus(); return; }
+  btnTestOutputFolder.disabled = true;
+  setOutputTestResult('Testing…', true);
+  try {
+    const r = await storage.testOutputFolder(value);
+    setOutputTestResult(r.message, true);
+  } catch (err) {
+    setOutputTestResult(err?.message || String(err), false);
+  } finally {
+    btnTestOutputFolder.disabled = false;
+  }
+});
 
 // ---- library hooks ----
 

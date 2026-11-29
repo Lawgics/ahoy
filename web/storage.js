@@ -499,6 +499,7 @@ export async function saveExport(blob, { title, year }) {
     year,
     size: blob.size,
     createdAt: new Date().toISOString(),
+    destination: 'browser',
     data: blob,
   };
   await idb(EXPORT_STORE, 'readwrite', (s) => s.put(entry, entry.id));
@@ -550,4 +551,8 @@ export async function getServerSettings() {
 export async function saveServerSettings(patch) {
   const { settings } = await api('/api/settings', { method: 'PUT', json: patch });
   return settings;
+}
+
+export async function testOutputFolder(outputFolder) {
+  return api('/api/settings/test-output', { method: 'POST', json: { outputFolder } });
 }

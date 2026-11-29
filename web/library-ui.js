@@ -300,6 +300,14 @@ export function initLibraryUi(deps) {
     }
   }
 
+  // Entries made before destinations were recorded: anything with an output path
+  // was written to the folder; everything else was downloaded.
+  function exportDestination(x) {
+    if (x.outputPath) return `Saved to ${x.outputPath}`;
+    if (x.outputError) return `Downloaded to your browser (output folder failed: ${x.outputError})`;
+    return 'Downloaded to your browser';
+  }
+
   async function renderExports() {
     let list = [];
     try {
@@ -313,7 +321,7 @@ export function initLibraryUi(deps) {
         el('div', { class: 'libRowMain' }, [
           el('div', { class: 'libRowTitle', text: x.fileName }),
           el('div', { class: 'libRowMeta', text: meta }),
-          x.outputPath ? el('div', { class: 'libRowMeta libRowPath', text: `Also saved to ${x.outputPath}`, title: x.outputPath }) : null,
+          el('div', { class: 'libRowMeta libRowPath', text: exportDestination(x), title: x.outputPath || x.outputError || '' }),
         ]),
         el('div', { class: 'libRowActions' }, [
           el('button', {

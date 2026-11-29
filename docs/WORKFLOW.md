@@ -67,7 +67,7 @@ dev  ──(test on :1235)──► merge ──► main ──(auto :latest)─
 
 `/data` (`DATA_DIR`) holds server-side user data (Library, templates, exports, settings; layout below). Existing stacks need the `volumes:` block added in Dockhand, or it is lost on recreate.
 
-`/output` (`OUTPUT_DIR`) is optional. Both compose files carry a commented `# - /path/to/plex/prerolls:/output` line; uncomment it with a real host path to enable **Settings → Output folder**. It is left commented because Docker would otherwise create an empty host folder at the placeholder path. The image does not create `/output`, so "is it a directory" doubles as "is it mounted". The container runs as root, so files written there are root-owned on the host.
+`/output` (`OUTPUT_DIR`) is optional. Both compose files carry a commented `# - /path/on/host/ahoy-output:/output` line; uncomment it with a real host path to enable **Settings → Output folder**. It is left commented because Docker would otherwise create an empty host folder at the placeholder path. The image does not create `/output`, so "is it a directory" doubles as "is it mounted". The container runs as root, so files written there are root-owned on the host.
 
 Do not add nginx `entrypoint`/`command` overrides — the image uses Node (`CMD ["node", "server.js"]`).
 
@@ -145,7 +145,7 @@ library/files/<id>.<ext>      kind = image | video | audio | font
 templates/<id>.json           full template record (see below)
 exports/index.json            [{ id, title, year, size, createdAt, outputPath }]
 exports/files/<id>.mp4
-settings.json                 { outputFolder }
+settings.json                 { outputEnabled, outputFolder }   (no outputEnabled = legacy: on iff outputFolder)
 tmp/                          multer upload staging (cleared on start)
 ```
 
@@ -170,11 +170,12 @@ Template record (v2): `{ kind: 'ahoy-template', version: 2, name, cards, setting
 
 ## Exports + settings API
 
-- `POST /api/exports` (multipart `video`, `title`, `year`) → `201 { export, outputError }`. If an output folder is set, the MP4 is also copied to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`. It never overwrites: if that folder already exists it uses `<Title> 2 (<Year>)`, `<Title> 3 (<Year>)`, … (counter before the year so Plex still parses `Name (Year)`), and the export's `fileName` uses the chosen name. When the copy succeeds the editor skips the browser download and shows a toast linking to Library → Exports; if there is no output folder or the copy fails, it downloads as before. The title is sanitized (`:` → ` - `, slashes → space, `<>"|?*` dropped); the editor always sends the current year (there is no Year field; a stored `exportYear` in old drafts/templates is ignored), and the server falls back to its own current year if it's missing.
-- `GET /api/exports` → `{ exports: [{ id, title, year, fileName, size, createdAt, outputPath, url }] }`
+- `POST /api/exports` (multipart `video`, `title`, `year`) → `201 { export, outputError }`. If the output folder is active (switch on, path saved, `/output` mounted), the MP4 is also copied to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`. It never overwrites: if that folder already exists it uses `<Title> 2 (<Year>)`, `<Title> 3 (<Year>)`, … (counter before the year so Plex still parses `Name (Year)`), and the export's `fileName` uses the chosen name. When the copy succeeds the editor skips the browser download and shows a toast linking to Library → Exports; if there is no output folder or the copy fails, it downloads as before. The title is sanitized (`:` → ` - `, slashes → space, `<>"|?*` dropped); the editor always sends the current year (there is no Year field; a stored `exportYear` in old drafts/templates is ignored), and the server falls back to its own current year if it's missing.
+- `GET /api/exports` → `{ exports: [{ id, title, year, fileName, size, createdAt, outputPath, destination, outputError, url }] }`. `destination` is `'folder'` (written to `outputPath`, not downloaded) or `'browser'` (downloaded; `outputError` says why the folder write failed, if it was attempted). Entries from before this field: `outputPath` set means the folder, otherwise the browser.
 - `GET /api/exports/:id/file[?download]`, `DELETE /api/exports/:id` (output-folder copy is kept)
-- `GET /api/settings` → `{ settings: { outputFolder, outputRoot, outputRootAvailable } }`
-- `PUT /api/settings` `{ outputFolder }`: empty turns it off; otherwise must resolve to `OUTPUT_DIR` or inside it, and must be writable (created if missing). Relative values resolve against `OUTPUT_DIR`.
+- `GET /api/settings` → `{ settings: { outputEnabled, outputFolder, outputRoot, outputRootAvailable, outputActive } }`. `outputActive` = enabled and a folder is saved and `OUTPUT_DIR` is mounted; exports only go to the folder when it's true (On without a path still downloads).
+- `PUT /api/settings` `{ outputEnabled?, outputFolder? }`: a non-empty `outputFolder` must pass the folder check below (empty clears the path). Turning `outputEnabled` on with a saved path re-runs the check. Relative values resolve against `OUTPUT_DIR`.
+- `POST /api/settings/test-output` `{ outputFolder }` → `200 { ok, folder, message }` or `400 { ok: false, error }`. The check: non-empty; resolves inside `OUTPUT_DIR` ("Path must be inside /output"); `OUTPUT_DIR` is mounted ("/output isn't mounted. Add a volume for /output in your compose file…"); the folder exists or can be created; a temp file `.ahoy-write-test-<uuid>` can be written and deleted ("Not writable: …"). Test removes any folders it created; Save keeps them.
 
 The editor picks the server backend when `GET /api/library` returns JSON; otherwise `web/storage.js` uses IndexedDB with the same shapes (templates keyed by name, exports kept as blobs). Fonts are referenced as the CSS stack `"ahoy-font-<id>", Helvetica Neue, Arial, sans-serif`, so a missing font falls back to the default look and shows as "Missing uploaded font". Older drafts with a typed custom stack show as "Saved: <family>".
 

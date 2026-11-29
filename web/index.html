@@ -319,19 +319,27 @@
     <section class="panel panelBottom settingsSection">
       <h2>Output folder</h2>
       <p class="hint settingsLead">
-        When set, each export is saved to <code>&lt;folder&gt;/&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>
-        (for example a Plex prerolls folder) instead of downloading to your browser.
+        <strong>Off:</strong> exports download to your browser.
+        <strong>On:</strong> exports are saved to the folder below (for example a folder mounted from your server or Plex library) instead of downloading,
+        as <code>&lt;folder&gt;/&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>. Either way a copy is kept under Library → Exports.
       </p>
+      <label class="settingsSwitch">
+        <input id="settingsOutputEnabled" type="checkbox" role="switch" />
+        <span class="settingsSwitchTrack" aria-hidden="true"></span>
+        <span class="settingsSwitchLabel">Save exports to the output folder: <strong id="settingsOutputEnabledText">Off</strong></span>
+      </label>
       <form id="settingsOutputForm" class="settingsRow">
         <label class="settingsField">
-          Folder
-          <input id="settingsOutputFolder" type="text" autocomplete="off" spellcheck="false" />
+          Folder path
+          <input id="settingsOutputFolder" type="text" autocomplete="off" spellcheck="false" aria-describedby="settingsOutputRequired" />
         </label>
         <div class="settingsActions">
           <button type="submit" id="btnSaveOutputFolder" class="btn small">Save</button>
-          <button type="button" id="btnClearOutputFolder" class="btn small secondary">Turn off</button>
+          <button type="button" id="btnTestOutputFolder" class="btn small secondary">Test</button>
         </div>
       </form>
+      <p id="settingsOutputRequired" class="hint settingsStatus-error" hidden>Folder path is required</p>
+      <p id="settingsOutputTest" class="hint" hidden></p>
       <p id="settingsOutputStatus" class="hint"></p>
     </section>
   </main>

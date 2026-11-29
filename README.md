@@ -38,7 +38,7 @@ _App walkthrough (screen recording) coming soon._
 - **Choose output size and name** — **Output** sets the export **Title** (files are named `Title (Year).mp4` using the current year), resolution, and FPS; font size scales automatically when you change resolution.
 - **Preview the full video** — Hit **Preview** to watch the whole bump; a progress bar shows how far you are.
 - **Export an MP4** — One click downloads a file you can drop into Plex pre-rolls, NeXroll, or a media folder. Each export is also kept under **Library → Exports** to re-download later. After export you can play the result in the app, then go back to editing.
-- **Send exports straight to Plex (Docker)** — Mount a folder (e.g. your Plex prerolls folder) at `/output` and set it under **Settings → Output folder**; exports are then saved to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4` instead of downloading (grab a copy anytime from **Library → Exports**). Existing files are never overwritten: a second export with the same name becomes `<Title> 2 (<Year>)`, then `3`, and so on.
+- **Save exports to a server folder (Docker)** — Mount a host folder at `/output`, then turn on **Settings → Output folder** and enter a path inside it (**Test** checks it's writable). Exports are then saved to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4` instead of downloading (grab a copy anytime from **Library → Exports**). Existing files are never overwritten: a second export with the same name becomes `<Title> 2 (<Year>)`, then `3`, and so on.
 - **Pick up where you left off** — Your work saves automatically in the browser while you edit.
 - **Save templates** — Use **Templates** in the top bar to save a reusable deck (greeting, logo, sign-off, music, and more) and load it for the next video. Manage them in **Library → Templates**; **Export** makes a single file that includes the template's images, audio, background, and fonts, and **Import template** brings it back on any install.
 - **Preview media** — Play audio and check background files in the editor before you export.
@@ -68,15 +68,15 @@ volumes:
 
 The `ahoy-data` volume keeps your Library (images, audio, backgrounds, fonts), templates, exports, and settings across container updates.
 
-**Optional: write exports into a Plex folder.** Add a second mount and set it under **Settings → Output folder** in the app:
+**Optional: save exports to a folder on the server.** Add a second mount, then in the app turn on **Settings → Output folder** and enter `/output` (or a folder inside it). **Test** checks the path is inside `/output`, exists or can be created, and is writable; **Save** runs the same check.
 
 ```yaml
     volumes:
       - ahoy-data:/data
-      - /path/to/plex/prerolls:/output
+      - /path/on/host/ahoy-output:/output
 ```
 
-Each export is then saved as `/output/<Title> (<Year>)/<Title> (<Year>).mp4` (or inside the subfolder you pick) instead of downloading to your browser; download a copy from **Library → Exports** if you need one. The container writes as root, so check the files' owner if Plex can't read them.
+Each export is then saved as `/output/<Title> (<Year>)/<Title> (<Year>).mp4` (or inside the subfolder you pick) instead of downloading to your browser; download a copy from **Library → Exports** if you need one. With the switch off (or no path saved), exports download as usual. **Library → Exports** shows where each one went. The container writes as root, so check the files' owner if another app (Plex, for example) can't read them.
 
 Or from a git clone:
 
@@ -235,7 +235,7 @@ The steps above use only Plex. If you already run [Agregarr](https://github.com/
 ## Recent improvements
 
 - **Library** — One place for images, audio, backgrounds, fonts, templates, and exports, with **Upload from computer** / **Choose from library** on every upload button.
-- **Output folder** — With Docker, exports can be written straight into a mounted Plex folder as `Title (Year)/Title (Year).mp4`.
+- **Output folder** — With Docker, an On/Off switch saves exports straight into a mounted server folder as `Title (Year)/Title (Year).mp4` instead of downloading, with a **Test** button to check the path.
 - **Templates** — Save and load reusable decks from the top bar (including optional music and background). Export a single file with all of a template's media and fonts, and import it anywhere.
 - **Preview progress** — While previewing, a progress bar and timer show how far through the bump you are.
 - **After export** — Watch the finished video in the app, then **Back to editor** (or start editing again) to keep working.

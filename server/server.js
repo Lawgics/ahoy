@@ -502,9 +502,42 @@ function resolveOutputFolder(raw) {
   if (!value) return { folder: '' };
   const resolved = path.resolve(outputRoot, value);
   if (resolved !== outputRoot && !resolved.startsWith(outputRoot + path.sep)) {
-    return { error: `The output folder must be ${outputRoot} or a folder inside it.` };
+    return { error: `Path must be inside ${outputRoot} (for example ${outputRoot} or ${outputRoot}/bumps).` };
   }
   return { folder: resolved };
+}
+
+function notMountedMessage() {
+  return `${outputRoot} isn't mounted. Add a volume for ${outputRoot} in your compose file (for example "- /path/on/host:${outputRoot}") and recreate the container.`;
+}
+
+// Checks the folder is inside the mount, exists or can be created, and accepts a
+// write + delete. With keep=false, folders created only for the check are removed.
+async function checkOutputFolder(raw, { keep = true } = {}) {
+  if (!String(raw || '').trim()) return { error: 'Folder path is required.' };
+  const { folder, error } = resolveOutputFolder(raw);
+  if (error) return { error };
+  if (!(await isDirectory(outputRoot))) return { error: notMountedMessage() };
+  let created = null;
+  try {
+    const st = await fs.stat(folder).catch(() => null);
+    if (st && !st.isDirectory()) return { error: `${folder} is a file, not a folder.` };
+    if (!st) created = await fs.mkdir(folder, { recursive: true });
+  } catch (err) {
+    return { error: `Not writable: can't create ${folder} (${err.code || err.message}). Check the folder's permissions on the host.` };
+  }
+  const probe = path.join(folder, `.ahoy-write-test-${randomUUID()}`);
+  try {
+    await fs.writeFile(probe, 'ok');
+    await fs.unlink(probe);
+  } catch (err) {
+    await removeQuietly(probe);
+    if (created && !keep) await fs.rm(created, { recursive: true, force: true }).catch(() => {});
+    return { error: `Not writable: ${folder} (${err.code || err.message}). Check the folder's permissions on the host.` };
+  }
+  if (created && !keep) await fs.rm(created, { recursive: true, force: true }).catch(() => {});
+  const note = created ? (keep ? ' (created)' : " (doesn't exist yet; it will be created on Save)") : '';
+  return { folder, message: `OK: ${folder} is writable${note}.` };
 }
 
 async function isDirectory(p) {
@@ -515,12 +548,21 @@ async function isDirectory(p) {
   }
 }
 
+// Settings saved before the On/Off switch existed had only a folder, which meant On.
+function outputEnabled(s) {
+  return typeof s.outputEnabled === 'boolean' ? s.outputEnabled : !!s.outputFolder;
+}
+
 async function publicSettings() {
   const s = await readSettings();
+  const outputRootAvailable = await isDirectory(outputRoot);
+  const enabled = outputEnabled(s);
   return {
+    outputEnabled: enabled,
     outputFolder: s.outputFolder || '',
     outputRoot,
-    outputRootAvailable: await isDirectory(outputRoot),
+    outputRootAvailable,
+    outputActive: enabled && !!s.outputFolder && outputRootAvailable,
   };
 }
 
@@ -529,25 +571,34 @@ app.get('/api/settings', async (_req, res) => {
 });
 
 app.put('/api/settings', express.json(), async (req, res) => {
-  const { folder, error } = resolveOutputFolder(req.body?.outputFolder);
-  if (error) { res.status(400).json({ error }); return; }
-  if (folder) {
-    if (!(await isDirectory(outputRoot))) {
-      res.status(400).json({ error: `${outputRoot} is not mounted. Add the output volume to your compose file first.` });
-      return;
-    }
-    try {
-      await fs.mkdir(folder, { recursive: true });
-      await fs.access(folder, fsConstants.W_OK);
-    } catch {
-      res.status(400).json({ error: `Cannot write to ${folder}. Check the mount permissions.` });
-      return;
+  const body = req.body || {};
+  const s = await readSettings();
+  let folder = s.outputFolder || '';
+  if (body.outputFolder !== undefined) {
+    if (String(body.outputFolder || '').trim()) {
+      const check = await checkOutputFolder(body.outputFolder);
+      if (check.error) { res.status(400).json({ error: check.error }); return; }
+      folder = check.folder;
+    } else {
+      folder = '';
     }
   }
-  const s = await readSettings();
+  let enabled = outputEnabled(s);
+  if (body.outputEnabled !== undefined) enabled = !!body.outputEnabled;
+  if (enabled && folder && body.outputFolder === undefined && body.outputEnabled === true) {
+    const check = await checkOutputFolder(folder);
+    if (check.error) { res.status(400).json({ error: check.error }); return; }
+  }
   s.outputFolder = folder;
+  s.outputEnabled = enabled;
   await writeSettings(s);
   res.json({ settings: await publicSettings() });
+});
+
+app.post('/api/settings/test-output', express.json(), async (req, res) => {
+  const result = await checkOutputFolder(req.body?.outputFolder, { keep: false });
+  if (result.error) { res.status(400).json({ ok: false, error: result.error }); return; }
+  res.json({ ok: true, folder: result.folder, message: result.message });
 });
 
 // ---- Exports ----
@@ -599,6 +650,8 @@ function publicExport(e) {
     size: e.size,
     createdAt: e.createdAt,
     outputPath: e.outputPath || null,
+    destination: e.destination || null,
+    outputError: e.outputError || null,
     url: `/api/exports/${e.id}/file`,
   };
 }
@@ -620,11 +673,12 @@ app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, r
     await fs.rename(file.path, stored);
 
     let outputError = null;
-    const { outputFolder } = await readSettings();
+    const settings = await readSettings();
+    const outputFolder = outputEnabled(settings) ? settings.outputFolder : '';
     if (outputFolder) {
       const { folder, error } = resolveOutputFolder(outputFolder);
       if (error || !(await isDirectory(outputRoot))) {
-        outputError = error || `${outputRoot} is not mounted.`;
+        outputError = error || notMountedMessage();
       } else {
         try {
           const { dir, fileTitle } = await claimOutputDir(folder, entry.title, entry.year);
@@ -643,6 +697,8 @@ app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, r
         }
       }
     }
+    entry.destination = entry.outputPath ? 'folder' : 'browser';
+    if (outputError) entry.outputError = outputError;
     await exportsIndex.mutate((list) => { list.push(entry); });
     res.status(201).json({ export: publicExport(entry), outputError });
   } catch (err) {

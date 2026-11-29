@@ -76,6 +76,7 @@ const fontSizeEl = $('#fontSize');
 const enableFadeEl = $('#enableFade');
 const enableGrainEl = $('#enableGrain');
 const previewFrame = $('#previewFrame');
+const optionTabs = [...document.querySelectorAll('.optionTab')];
 
 const STORAGE_KEY = 'ahoy-draft-v1';
 const DRAFT_DB_NAME = 'ahoy-draft-db';
@@ -84,6 +85,7 @@ const TEMPLATE_STORE = 'templates';
 const TEMPLATE_KIND = 'ahoy-template';
 const TEMPLATE_VERSION = 1;
 const TEMPLATES_PANEL_KEY = 'ahoy-templates-panel-open';
+const OPTION_TAB_KEY = 'ahoy-option-tab';
 const DB_VERSION = 3;
 const MAX_CARD_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
@@ -467,6 +469,7 @@ function syncAudioUi(name, { restored = false } = {}) {
   }
   if (btnClearAudio) btnClearAudio.hidden = !has;
   if (audioLoadedBlock) audioLoadedBlock.hidden = !has;
+  syncOptionTabDots();
 }
 
 function frameLuminance(canvas) {
@@ -597,6 +600,7 @@ function syncBgUi(name, { restored = false } = {}) {
   }
   if (btnClearBg) btnClearBg.hidden = bg.type === 'none';
   syncBgPreview();
+  syncOptionTabDots();
 }
 
 function getAudioPersistSrc() {
@@ -2598,6 +2602,10 @@ const ICON_DEL = `
   <path d="M18 7l-.8 12.2A2 2 0 0 1 15.2 21H8.8a2 2 0 0 1-2-1.8L6 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
 </svg>`;
+const ICON_COLLAPSE = `
+<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
 const ICON_GRIP = `
 <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
   <circle cx="5.5" cy="4" r="1.25"/>
@@ -2608,16 +2616,83 @@ const ICON_GRIP = `
   <circle cx="10.5" cy="12" r="1.25"/>
 </svg>`;
 
+const cardElToCard = new WeakMap();
+const CARD_ANIM_MS = 240;
+const CARD_ANIM_EASING = 'cubic-bezier(.2, .7, .2, 1)';
+const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+function captureCardLayout() {
+  const prev = new Map();
+  for (const el of cardsEl.querySelectorAll('.cardItem')) {
+    const card = cardElToCard.get(el);
+    if (card) prev.set(card, { rect: el.getBoundingClientRect(), expanded: el.classList.contains('cardItem-selected') });
+  }
+  return prev;
+}
+
+// FLIP: cards are rebuilt on every render, so animate each new element from its old box.
+function animateCardLayout(prev) {
+  if (!prev.size || reducedMotionQuery?.matches || typeof Element.prototype.animate !== 'function') return;
+  const opts = { duration: CARD_ANIM_MS, easing: CARD_ANIM_EASING };
+  for (const el of cardsEl.querySelectorAll('.cardItem')) {
+    const old = prev.get(cardElToCard.get(el));
+    if (!old) {
+      el.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], opts);
+      continue;
+    }
+    const now = el.getBoundingClientRect();
+    const dx = old.rect.left - now.left;
+    const dy = old.rect.top - now.top;
+    const from = `translate(${dx}px, ${dy}px)`;
+    const expanded = el.classList.contains('cardItem-selected');
+    if (expanded && !old.expanded) {
+      // Grow by unclipping from the tile's old size; avoids scaling (stretched text).
+      const right = Math.max(0, now.width - old.rect.width);
+      const bottom = Math.max(0, now.height - old.rect.height);
+      el.animate([
+        { transform: from, clipPath: `inset(0 ${right}px ${bottom}px 0 round 14px)` },
+        { transform: 'none', clipPath: 'inset(0 0 0 0 round 14px)' },
+      ], opts);
+      el.querySelector('.cardBody')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CARD_ANIM_MS, easing: 'ease-out' });
+    } else if (!expanded && old.expanded) {
+      el.animate([
+        { transform: `${from} scale(1.04)`, opacity: 0.35 },
+        { transform: 'none', opacity: 1 },
+      ], opts);
+    } else if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+      el.animate([{ transform: from }, { transform: 'none' }], opts);
+    }
+  }
+}
+
+// Vertical only, from the untransformed layout box (the card may be mid-FLIP), below the sticky top bar.
+function scrollCardIntoView(el) {
+  if (!el) return;
+  let top = 0;
+  for (let n = el; n; n = n.offsetParent) top += n.offsetTop;
+  const bottom = top + el.offsetHeight;
+  const margin = 8;
+  const viewTop = window.scrollY + ($('.topbar')?.offsetHeight || 0) + margin;
+  const viewBottom = window.scrollY + window.innerHeight - margin;
+  let delta = 0;
+  if (top < viewTop) delta = top - viewTop;
+  else if (bottom > viewBottom) delta = Math.min(bottom - viewBottom, top - viewTop);
+  if (delta) window.scrollBy({ top: delta, left: 0 });
+}
+
 function renderCardsUI() {
+  const prevLayout = captureCardLayout();
   cardsEl.innerHTML = '';
 
   cards.forEach((c, idx) => {
     ensureCardDefaults(c);
 
+    const expanded = idx === selectedCardIndex;
     const wrap = document.createElement('div');
+    cardElToCard.set(wrap, c);
     wrap.className = 'cardItem';
     wrap.dataset.cardIndex = String(idx);
-    if (idx === selectedCardIndex) wrap.classList.add('cardItem-selected');
+    if (expanded) wrap.classList.add('cardItem-selected');
     if (!cardHasContent(c)) wrap.classList.add('cardItem-invalid');
 
     const hasImage = !!c.image?.el;
@@ -2628,11 +2703,23 @@ function renderCardsUI() {
         <div class="cardDragHandle" draggable="true" title="Drag to reorder cards">${ICON_GRIP}</div>
         <div class="cardIdx">Card ${idx + 1}${idx === selectedCardIndex ? ' · editing' : ''}</div>
         <div class="iconRow">
+          ${expanded ? `<button class="iconBtn" data-act="collapse" title="Collapse (Esc)" aria-label="Collapse card">${ICON_COLLAPSE}</button>` : ''}
           <button class="iconBtn" data-act="dup" title="Duplicate">${ICON_DUP}</button>
           <button class="iconBtn iconBtn-danger" data-act="del" title="Delete card" aria-label="Delete card">${ICON_DEL}</button>
         </div>
       </div>
 
+      <div class="cardSummary">
+        <div class="cardSummaryText" data-field="summary-text"></div>
+        <div class="cardSummaryMeta">
+          <span data-field="summary-duration"></span>
+          <span class="cardSummaryTag" data-field="summary-font" hidden>Custom style</span>
+          <img class="cardSummaryThumb" data-field="summary-thumb" alt="" hidden />
+        </div>
+      </div>
+
+      <div class="cardBody">
+      <div class="cardBodyCol">
       <div class="split">
         <label>
           Text
@@ -2653,7 +2740,10 @@ function renderCardsUI() {
           <select data-field="text-preset">${PRESET_OPTIONS}</select>
         </label>
       </div>
+      <div class="cardError" data-field="error" style="display:none;">Cannot be empty — add text or an image.</div>
+      </div>
 
+      <div class="cardBodyCol">
       <div class="fontRow">
         <label>
           Font override
@@ -2665,9 +2755,9 @@ function renderCardsUI() {
         </label>
       </div>
       <div class="hint cardFontHint">Leave font on Default to use Text style. Upload your own fonts under Text style.</div>
+      </div>
 
-      <div class="cardError" data-field="error" style="display:none;">Cannot be empty — add text or an image.</div>
-
+      <div class="cardBodyCol">
       <div class="cardImageRow">
         <div class="cardImageControls">
           <input data-field="image" type="file" accept="image/*" />
@@ -2690,6 +2780,8 @@ function renderCardsUI() {
           Image position
           <select data-field="image-preset">${PRESET_OPTIONS}</select>
         </label>
+      </div>
+      </div>
       </div>
     `;
 
@@ -2784,6 +2876,21 @@ function renderCardsUI() {
     syncCardValidationUi();
     syncDurationSuggest();
 
+    if (!expanded) {
+      const summaryText = wrap.querySelector('[data-field="summary-text"]');
+      const text = (c.text || '').trim();
+      summaryText.textContent = text || (hasImage ? 'Image only' : 'Empty card');
+      summaryText.classList.toggle('cardSummaryText-muted', !text);
+      summaryText.style.fontFamily = getCardTextStyle(c).fontFamily;
+      wrap.querySelector('[data-field="summary-duration"]').textContent = `${Number(c.duration || 0).toFixed(1)}s`;
+      wrap.querySelector('[data-field="summary-font"]').hidden = !cardUsesCustomTextStyle(c);
+      if (hasImage) {
+        const thumb = wrap.querySelector('[data-field="summary-thumb"]');
+        thumb.src = c.image.url;
+        thumb.hidden = false;
+      }
+    }
+
     ta.addEventListener('input', () => {
       cards[idx].text = ta.value;
       autosizeTA(ta);
@@ -2868,7 +2975,9 @@ function renderCardsUI() {
 
     wrap.addEventListener('click', (e) => {
       if (e.target.closest('.cardDragHandle,button,input,textarea,select,label,.sliderRow,.durationSuggestVal')) return;
+      if (selectedCardIndex === idx) return;
       setSelectedCard(idx);
+      scrollCardIntoView(cardsEl.querySelector('.cardItem-selected'));
     });
 
     // Clicking into text/duration/etc. should select this card without rebuilding (keeps focus)
@@ -2893,6 +3002,10 @@ function renderCardsUI() {
         e.stopPropagation();
         const act = btn.getAttribute('data-act');
         if (act === 'browse' || act === 'clear-image') return;
+        if (act === 'collapse') {
+          deselectCard();
+          return;
+        }
         if (act === 'del') {
           revokeCardImage(cards[idx]);
           cards.splice(idx, 1);
@@ -2916,6 +3029,7 @@ function renderCardsUI() {
     cardsEl.appendChild(wrap);
   });
 
+  animateCardLayout(prevLayout);
   updateMeta();
   updateActionButtons();
 }
@@ -3558,6 +3672,7 @@ resolutionSel?.addEventListener('change', () => {
 });
 
 async function initApp() {
+  initOptionTabs();
   initFontPicker();
   try {
     await loadUserFonts();
@@ -3591,6 +3706,56 @@ function setupDeselectHandlers() {
     if (e.target.closest('#canvas, .canvasWrapTop, #resultVideo, .canvasTextEdit')) return;
     deselectCard();
   });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || selectedCardIndex == null) return;
+    if (canvasTextEditEl || !confirmDialog?.hidden || !promptDialog?.hidden) return;
+    if (document.activeElement?.closest?.('.cardItem')) document.activeElement.blur();
+    deselectCard();
+  });
+}
+
+function setOptionTab(name, { focus = false } = {}) {
+  const tab = optionTabs.find((t) => t.dataset.tab === name) || optionTabs[0];
+  if (!tab) return;
+  for (const t of optionTabs) {
+    const active = t === tab;
+    t.setAttribute('aria-selected', active ? 'true' : 'false');
+    t.tabIndex = active ? 0 : -1;
+    t.classList.toggle('optionTab-active', active);
+  }
+  document.querySelectorAll('.optionPanel').forEach((panel) => {
+    panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+  });
+  if (focus) tab.focus();
+  try { localStorage.setItem(OPTION_TAB_KEY, tab.dataset.tab); } catch {}
+}
+
+function syncOptionTabDots() {
+  const dots = {
+    audio: !!getAudioPersistSrc(),
+    background: bg.type !== 'none',
+  };
+  for (const [name, on] of Object.entries(dots)) {
+    const dot = document.querySelector(`.optionTabDot[data-dot="${name}"]`);
+    if (dot) dot.hidden = !on;
+  }
+}
+
+function initOptionTabs() {
+  let saved = null;
+  try { saved = localStorage.getItem(OPTION_TAB_KEY); } catch {}
+  setOptionTab(saved || 'text');
+  for (const tab of optionTabs) {
+    tab.addEventListener('click', () => setOptionTab(tab.dataset.tab));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const i = optionTabs.indexOf(tab);
+      const next = optionTabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + optionTabs.length) % optionTabs.length];
+      setOptionTab(next.dataset.tab, { focus: true });
+    });
+  }
 }
 
 setupCanvasEditHandlers();

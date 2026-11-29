@@ -79,28 +79,36 @@
       </div>
     </section>
 
-    <!-- CONTROLS BOTTOM -->
-    <section class="panel panelBottom">
-      <div class="panelGrid">
-        <!-- CARDS + TEXT STYLE -->
-        <div class="panelCol">
-          <div class="cardsHeaderRow">
-            <h2>Cards</h2>
-            <div class="row">
-              <button id="btnAdd" class="btn small">+ Add card</button>
-              <button type="button" id="btnLoadExample" class="btn small secondary">Load example</button>
-              <button type="button" id="btnClear" class="btn small secondary">Clear</button>
-            </div>
-          </div>
+    <!-- CARDS -->
+    <section class="panel panelBottom cardsPanel">
+      <div class="cardsHeaderRow">
+        <h2>Cards</h2>
+        <div class="row">
+          <button id="btnAdd" class="btn small">+ Add card</button>
+          <button type="button" id="btnLoadExample" class="btn small secondary">Load example</button>
+          <button type="button" id="btnClear" class="btn small secondary">Clear</button>
+        </div>
+      </div>
 
-          <div class="hint" style="margin-bottom:10px;">
-            Click a card to edit. Double-click text in the preview to edit it there. Drag the grip to reorder cards.
-          </div>
+      <div class="hint cardsHint">
+        Click a card to expand and edit it; click outside or press Esc to collapse. Double-click text in the preview to edit it there. Drag the grip to reorder cards.
+      </div>
 
-          <div id="cards"></div>
+      <div id="cards"></div>
+    </section>
 
-          <div class="box boxSpaced">
-            <h2>Text style</h2>
+    <!-- OPTIONS -->
+    <section class="panel panelBottom optionsPanel">
+      <div class="optionTabs" role="tablist" aria-label="Options">
+        <button type="button" class="optionTab" role="tab" id="optionTab-text" data-tab="text" aria-controls="optionPanel-text">Text style</button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-background" data-tab="background" aria-controls="optionPanel-background">Background<span class="optionTabDot" data-dot="background" hidden></span></button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-audio" data-tab="audio" aria-controls="optionPanel-audio">Audio<span class="optionTabDot" data-dot="audio" hidden></span></button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-output" data-tab="output" aria-controls="optionPanel-output">Output</button>
+      </div>
+
+      <div class="optionPanel" role="tabpanel" id="optionPanel-text" data-panel="text" aria-labelledby="optionTab-text">
+        <div class="optionPanelGrid">
+          <div>
             <div class="grid2">
               <label>
                 Font family
@@ -115,15 +123,6 @@
               <input id="fontFamily" type="hidden" value="Helvetica Neue, Arial, sans-serif" />
 
               <div id="fontPreview" class="fontPreview" aria-hidden="true">Ahoy.</div>
-
-              <div class="userFonts">
-                <div class="userFontsHeader">
-                  <button type="button" id="btnUploadFont" class="btn small secondary">Upload font</button>
-                  <span id="userFontsHint" class="hint">TTF, OTF, WOFF or WOFF2, up to 10 MB.</span>
-                </div>
-                <input id="fontUploadFile" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden />
-                <ul id="userFontList" class="userFontList" hidden></ul>
-              </div>
 
               <label class="check">
                 <input id="enableFade" type="checkbox" />
@@ -140,102 +139,109 @@
               Override font or size on individual cards. Fade applies when cards appear. Grain is a light texture over the full frame.
             </div>
           </div>
+
+          <div class="userFonts">
+            <div class="userFontsHeader">
+              <button type="button" id="btnUploadFont" class="btn small secondary">Upload font</button>
+              <span id="userFontsHint" class="hint">TTF, OTF, WOFF or WOFF2, up to 10 MB.</span>
+            </div>
+            <input id="fontUploadFile" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden />
+            <ul id="userFontList" class="userFontList" hidden></ul>
+          </div>
         </div>
+      </div>
 
-        <!-- OUTPUT + MEDIA -->
-        <div class="panelCol settingsCol">
-          <div class="box">
-            <h2>Output</h2>
-            <div class="grid2">
-              <label>
-                Resolution
-                <select id="resolution">
-                  <option value="1920x1080" selected>1920×1080 (1080p)</option>
-                  <option value="1280x720">1280×720 (720p)</option>
-                  <option value="854x480">854×480 (480p)</option>
-                </select>
-              </label>
-
-              <label>
-                FPS
-                <select id="fps">
-                  <option value="24">24</option>
-                  <option value="30" selected>30</option>
-                  <option value="60">60</option>
-                </select>
-              </label>
+      <div class="optionPanel" role="tabpanel" id="optionPanel-background" data-panel="background" aria-labelledby="optionTab-background" hidden>
+        <div class="optionPanelGrid">
+          <div>
+            <div class="mediaUploadRow">
+              <input id="bgFile" type="file" accept="image/*,video/*" hidden />
+              <button type="button" id="btnBrowseBg" class="btn small secondary">Choose file</button>
+              <span id="bgFileName" class="mediaFileName">No background</span>
+              <button type="button" id="btnClearBg" class="btn small secondary" hidden>Clear</button>
+            </div>
+            <div id="bgPreviewWrap" class="mediaPreviewWrap" hidden>
+              <img id="bgImagePreview" class="mediaPreview" alt="" />
             </div>
             <div class="hint">
-              Sets preview and export size for the whole bump. Font size scales automatically when
-              you change resolution. Backgrounds and card images scale with the canvas.
+              Optional. Upload an image or video for the full-frame background behind your cards.
             </div>
           </div>
 
-          <div class="twoUp">
-            <div class="box">
-              <div class="boxHeaderRow">
-                <h2>Audio (optional)</h2>
-                <button type="button" id="btnClearAudio" class="btn small secondary" hidden>Clear</button>
-              </div>
-              <div class="mediaUploadRow">
-                <input id="audioFile" type="file" accept="audio/*" hidden />
-                <button type="button" id="btnBrowseAudio" class="btn small secondary">Choose audio</button>
-                <span id="audioFileName" class="mediaFileName">No audio</span>
-              </div>
-              <div id="audioLoadedBlock" class="audioLoadedBlock" hidden>
-                <audio id="audioPlayer" controls></audio>
-              </div>
-              <div class="hint" style="margin-top:8px;">
-                Upload a song/beat. Plays during Preview and is included in Export.
-              </div>
+          <div>
+            <div class="grid2">
+              <label>
+                Fit
+                <select id="bgFit">
+                  <option value="cover" selected>Cover</option>
+                  <option value="contain">Contain</option>
+                </select>
+              </label>
+
+              <label>
+                Opacity (0–100%)
+                <input id="bgDim" type="number" min="0" max="100" value="0" />
+              </label>
             </div>
 
-            <div class="box">
-              <div class="boxHeaderRow">
-                <h2>Background (optional)</h2>
-                <button type="button" id="btnClearBg" class="btn small secondary" hidden>Clear</button>
-              </div>
-              <div class="mediaUploadRow">
-                <input id="bgFile" type="file" accept="image/*,video/*" hidden />
-                <button type="button" id="btnBrowseBg" class="btn small secondary">Choose file</button>
-                <span id="bgFileName" class="mediaFileName">No background</span>
-              </div>
-              <div id="bgPreviewWrap" class="mediaPreviewWrap" hidden>
-                <img id="bgImagePreview" class="mediaPreview" alt="" />
-              </div>
-              <div class="hint" style="margin-top:8px;">
-                Upload an image or video for the full-frame background behind your cards.
-              </div>
-
-              <div class="grid2" style="margin-top:10px;">
-                <label>
-                  Fit
-                  <select id="bgFit">
-                    <option value="cover" selected>Cover</option>
-                    <option value="contain">Contain</option>
-                  </select>
+            <div id="bgVideoOptions" style="display:none; margin-top:10px;">
+              <div class="grid2">
+                <label class="check">
+                  <input id="bgMutePreview" type="checkbox" checked />
+                  <span>Mute background video sound</span>
                 </label>
 
-                <label>
-                  Opacity (0–100%)
-                  <input id="bgDim" type="number" min="0" max="100" value="0" />
+                <label class="check">
+                  <input id="bgLoop" type="checkbox" checked />
+                  <span>Loop background video</span>
                 </label>
-              </div>
-
-              <div id="bgVideoOptions" style="display:none; margin-top:10px;">
-                <div class="grid2">
-                  <label class="check">
-                    <input id="bgMutePreview" type="checkbox" checked />
-                    <span>Mute background video sound</span>
-                  </label>
-
-                  <label class="check">
-                    <input id="bgLoop" type="checkbox" checked />
-                    <span>Loop background video</span>
-                  </label>
-                </div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="optionPanel" role="tabpanel" id="optionPanel-audio" data-panel="audio" aria-labelledby="optionTab-audio" hidden>
+        <div class="optionPanelNarrow">
+          <div class="mediaUploadRow">
+            <input id="audioFile" type="file" accept="audio/*" hidden />
+            <button type="button" id="btnBrowseAudio" class="btn small secondary">Choose audio</button>
+            <span id="audioFileName" class="mediaFileName">No audio</span>
+            <button type="button" id="btnClearAudio" class="btn small secondary" hidden>Clear</button>
+          </div>
+          <div id="audioLoadedBlock" class="audioLoadedBlock" hidden>
+            <audio id="audioPlayer" controls></audio>
+          </div>
+          <div class="hint">
+            Optional. Upload a song/beat. Plays during Preview and is included in Export.
+          </div>
+        </div>
+      </div>
+
+      <div class="optionPanel" role="tabpanel" id="optionPanel-output" data-panel="output" aria-labelledby="optionTab-output" hidden>
+        <div class="optionPanelNarrow">
+          <div class="grid2">
+            <label>
+              Resolution
+              <select id="resolution">
+                <option value="1920x1080" selected>1920×1080 (1080p)</option>
+                <option value="1280x720">1280×720 (720p)</option>
+                <option value="854x480">854×480 (480p)</option>
+              </select>
+            </label>
+
+            <label>
+              FPS
+              <select id="fps">
+                <option value="24">24</option>
+                <option value="30" selected>30</option>
+                <option value="60">60</option>
+              </select>
+            </label>
+          </div>
+          <div class="hint">
+            Sets preview and export size for the whole bump. Font size scales automatically when
+            you change resolution. Backgrounds and card images scale with the canvas.
           </div>
         </div>
       </div>

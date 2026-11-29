@@ -121,14 +121,14 @@ For the most reliable **Export MP4** experience (especially in Firefox), use the
 ### Create your announcement
 
 1. Click **Templates** (top bar) to load a saved deck, **Load example** for a ready-made maintenance bump, or **+ Add card** to start fresh.
-2. For each card:
+2. Click a card to expand it, then:
    - Type your **Text** (or leave blank if the card is image-only)
    - Set **Seconds** (or click **Suggested: X.Xs** to apply the recommended time)
    - Optionally **Add image** to add a picture
    - Optionally set **Font override** / **Size override** for that card only
    - Use **Text position** / **Image position** dropdowns, or click the card and **drag in the preview**
 3. Use the **grip** (six dots) on a card to drag and reorder cards.
-4. Optional: under **Output**, pick resolution and FPS. Under **Background** and **Audio**, add a backdrop or music. Under **Text style**, set the default font (or **Upload font** to add your own), fade, and grain. Delete an uploaded font from the list under the upload button.
+4. Optional: use the tabs below the cards. **Output**: pick resolution and FPS. **Background** and **Audio**: add a backdrop or music (a dot on the tab means one is set). **Text style**: set the default font (or **Upload font** to add your own), fade, and grain. Delete an uploaded font from the list under the upload button.
 5. Click **Preview** to watch the full timeline. Click **Stop** when done.
 
 ### Export and use on Plex
@@ -139,7 +139,7 @@ For the most reliable **Export MP4** experience (especially in Firefox), use the
 
 **Tips:**
 
-- Click a card to edit it. Double-click text in the preview to edit in place (you can resize the edit box if you need more room). Click anywhere else (Output, Text style, Background, etc.) to deselect.
+- Click a card to expand and edit it. Double-click text in the preview to edit in place (you can resize the edit box if you need more room). Click anywhere else or press **Esc** to collapse it.
 - Refresh the page anytime — your draft should still be there.
 - **Mute background video sound** only affects a video backdrop — not music under **Audio**.
 - Export clears the edit outlines automatically — your MP4 won't have yellow/blue boxes.

@@ -112,12 +112,18 @@
                 <input id="fontSize" type="number" min="12" max="200" value="96" />
               </label>
 
-              <label id="fontFamilyCustomWrap" class="fontCustomWrap" hidden>
-                Custom font
-                <input id="fontFamily" type="text" value="Helvetica Neue, Arial, sans-serif" placeholder="e.g. Futura, Helvetica, sans-serif" />
-              </label>
+              <input id="fontFamily" type="hidden" value="Helvetica Neue, Arial, sans-serif" />
 
               <div id="fontPreview" class="fontPreview" aria-hidden="true">Ahoy.</div>
+
+              <div class="userFonts">
+                <div class="userFontsHeader">
+                  <button type="button" id="btnUploadFont" class="btn small secondary">Upload font</button>
+                  <span id="userFontsHint" class="hint">TTF, OTF, WOFF or WOFF2, up to 10 MB.</span>
+                </div>
+                <input id="fontUploadFile" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden />
+                <ul id="userFontList" class="userFontList" hidden></ul>
+              </div>
 
               <label class="check">
                 <input id="enableFade" type="checkbox" />
@@ -130,7 +136,7 @@
               </label>
             </div>
             <div class="hint">
-              Default text style for cards. Pick a font above (shown in its own typeface), or choose Custom to type a CSS font stack.
+              Default text style for cards. Pick a font above (shown in its own typeface), or upload your own; uploads appear under "Your fonts".
               Override font or size on individual cards. Fade applies when cards appear. Grain is a light texture over the full frame.
             </div>
           </div>

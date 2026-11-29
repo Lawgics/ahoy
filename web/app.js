@@ -67,7 +67,10 @@ const resolutionSel = $('#resolution');
 const fpsSel = $('#fps');
 const fontFamilyEl = $('#fontFamily');
 const fontFamilyPresetEl = $('#fontFamilyPreset');
-const fontFamilyCustomWrap = $('#fontFamilyCustomWrap');
+const btnUploadFont = $('#btnUploadFont');
+const fontUploadFile = $('#fontUploadFile');
+const userFontList = $('#userFontList');
+const userFontsHint = $('#userFontsHint');
 const fontPreviewEl = $('#fontPreview');
 const fontSizeEl = $('#fontSize');
 const enableFadeEl = $('#enableFade');
@@ -81,7 +84,7 @@ const TEMPLATE_STORE = 'templates';
 const TEMPLATE_KIND = 'ahoy-template';
 const TEMPLATE_VERSION = 1;
 const TEMPLATES_PANEL_KEY = 'ahoy-templates-panel-open';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const MAX_CARD_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
 const MAX_BG_BYTES = 32 * 1024 * 1024;
@@ -108,88 +111,325 @@ const FONT_PRESETS = [
   { id: 'impact', label: 'Impact', value: 'Impact, Haettenschweiler, sans-serif' },
   { id: 'arial-black', label: 'Arial Black', value: '"Arial Black", Gadget, sans-serif' },
   { id: 'comic', label: 'Comic Sans MS', value: '"Comic Sans MS", "Comic Sans", cursive' },
-  { id: 'custom', label: 'Custom…', value: null },
 ];
 
-function getFontPresetById(id) {
-  return FONT_PRESETS.find((p) => p.id === id) || FONT_PRESETS[0];
+const USER_FONT_STORE = 'fonts';
+const USER_FONT_FAMILY_PREFIX = 'ahoy-font-';
+const USER_FONT_EXT_RE = /\.(ttf|otf|woff2?)$/i;
+const USER_FONT_MIME = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2' };
+const MAX_USER_FONT_BYTES = 10 * 1024 * 1024;
+
+// { id, name, stack, face } — face is null when the file failed to load
+let userFonts = [];
+let userFontBackend = null; // 'server' | 'browser'
+
+function userFontStack(id) {
+  return `"${USER_FONT_FAMILY_PREFIX}${id}", ${DEFAULT_FONT_STACK}`;
 }
 
-function matchFontPresetId(stack, { allowEmptyAsDefault = false } = {}) {
+function isKnownFontStack(stack) {
   const s = (stack || '').trim();
-  if (!s) return allowEmptyAsDefault ? 'card-default' : 'default';
-  const found = FONT_PRESETS.find((p) => p.value && p.value === s);
-  return found ? found.id : 'custom';
+  return FONT_PRESETS.some((p) => p.value === s) || userFonts.some((f) => f.stack === s);
 }
 
-function fillFontPresetSelect(selectEl, { includeCardDefault = false } = {}) {
+function describeUnknownFontStack(stack) {
+  if (stack.startsWith(`"${USER_FONT_FAMILY_PREFIX}`)) return 'Missing uploaded font';
+  const first = stack.split(',')[0].replace(/["']/g, '').trim();
+  return `Saved: ${first || stack}`;
+}
+
+function fillFontSelect(selectEl, currentStack, { includeCardDefault = false } = {}) {
   if (!selectEl) return;
+  const cur = (currentStack || '').trim();
   selectEl.innerHTML = '';
-  if (includeCardDefault) {
+  const addOption = (parent, value, label, family) => {
     const opt = document.createElement('option');
-    opt.value = 'card-default';
-    opt.textContent = 'Default (Text style)';
-    selectEl.appendChild(opt);
+    opt.value = value;
+    opt.textContent = label;
+    if (family) opt.style.fontFamily = family;
+    parent.appendChild(opt);
+  };
+  const addGroup = (label) => {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    selectEl.appendChild(group);
+    return group;
+  };
+
+  if (includeCardDefault) addOption(selectEl, '', 'Default (Text style)');
+  const builtIn = addGroup('Built-in');
+  for (const p of FONT_PRESETS) addOption(builtIn, p.value, p.label, p.value);
+  if (userFonts.length) {
+    const yours = addGroup('Your fonts');
+    for (const f of userFonts) {
+      addOption(yours, f.stack, f.face ? f.name : `${f.name} (failed to load)`, f.stack);
+    }
   }
-  for (const p of FONT_PRESETS) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = p.label;
-    if (p.value) opt.style.fontFamily = p.value;
-    selectEl.appendChild(opt);
+  // Drafts/templates may reference a typed CSS stack or a deleted upload; keep it selectable.
+  if (cur && !isKnownFontStack(cur)) {
+    addOption(addGroup('This draft'), cur, describeUnknownFontStack(cur), cur);
   }
+  selectEl.value = cur;
 }
 
 function syncGlobalFontPickerFromValue() {
   if (!fontFamilyPresetEl || !fontFamilyEl) return;
   const stack = fontFamilyEl.value.trim() || DEFAULT_FONT_STACK;
   fontFamilyEl.value = stack;
-  const presetId = matchFontPresetId(stack);
-  fontFamilyPresetEl.value = presetId;
-  const isCustom = presetId === 'custom';
-  if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = !isCustom;
+  fillFontSelect(fontFamilyPresetEl, stack);
   if (fontPreviewEl) {
     fontPreviewEl.style.fontFamily = stack;
     fontPreviewEl.textContent = 'Ahoy.';
   }
 }
 
-function applyGlobalFontPreset(presetId) {
-  if (!fontFamilyEl || !fontFamilyPresetEl) return;
-  const preset = getFontPresetById(presetId);
-  if (preset.id === 'custom') {
-    if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = false;
-    if (!fontFamilyEl.value.trim()) fontFamilyEl.value = DEFAULT_FONT_STACK;
-  } else {
-    fontFamilyEl.value = preset.value || DEFAULT_FONT_STACK;
-    if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = true;
-  }
-  fontFamilyPresetEl.value = preset.id === 'custom' ? 'custom' : preset.id;
-  if (fontPreviewEl) {
-    fontPreviewEl.style.fontFamily = fontFamilyEl.value;
-    fontPreviewEl.textContent = 'Ahoy.';
-  }
-}
-
 function initFontPicker() {
-  fillFontPresetSelect(fontFamilyPresetEl);
   if (!fontFamilyEl.value.trim()) fontFamilyEl.value = DEFAULT_FONT_STACK;
   syncGlobalFontPickerFromValue();
 
   fontFamilyPresetEl?.addEventListener('change', () => {
-    applyGlobalFontPreset(fontFamilyPresetEl.value);
+    fontFamilyEl.value = fontFamilyPresetEl.value || DEFAULT_FONT_STACK;
+    syncGlobalFontPickerFromValue();
     updateMeta();
     refreshCanvasFromSettings();
     scheduleSaveProject();
   });
 
-  fontFamilyEl?.addEventListener('input', () => {
-    if (fontFamilyPresetEl) fontFamilyPresetEl.value = 'custom';
-    if (fontFamilyCustomWrap) fontFamilyCustomWrap.hidden = false;
-    if (fontPreviewEl) {
-      fontPreviewEl.style.fontFamily = fontFamilyEl.value.trim() || DEFAULT_FONT_STACK;
-    }
+  btnUploadFont?.addEventListener('click', () => fontUploadFile?.click());
+  fontUploadFile?.addEventListener('change', async () => {
+    const files = [...(fontUploadFile.files || [])];
+    fontUploadFile.value = '';
+    if (files.length) await uploadUserFonts(files);
   });
+}
+
+function makeLocalId() {
+  if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function idbListFonts() {
+  const db = await openDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(USER_FONT_STORE, 'readonly');
+    const req = tx.objectStore(USER_FONT_STORE).getAll();
+    req.onsuccess = () => { db.close(); resolve(req.result || []); };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPutFont(font) {
+  const db = await openDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(USER_FONT_STORE, 'readwrite');
+    tx.objectStore(USER_FONT_STORE).put(font, font.id);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbDeleteFont(id) {
+  const db = await openDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(USER_FONT_STORE, 'readwrite');
+    tx.objectStore(USER_FONT_STORE).delete(id);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function readApiError(res, fallback) {
+  try {
+    const j = await res.json();
+    if (j?.error) return j.error;
+  } catch { /* non-JSON body */ }
+  return fallback;
+}
+
+async function fetchServerFontList() {
+  try {
+    const res = await fetch('/api/fonts', { headers: { Accept: 'application/json' } });
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) return null;
+    const j = await res.json();
+    return Array.isArray(j?.fonts) ? j.fonts : null;
+  } catch {
+    return null;
+  }
+}
+
+async function registerUserFont(meta, source) {
+  const entry = { id: meta.id, name: meta.name || 'Font', stack: userFontStack(meta.id), face: null };
+  try {
+    const face = new FontFace(`${USER_FONT_FAMILY_PREFIX}${meta.id}`, source);
+    await face.load();
+    document.fonts.add(face);
+    entry.face = face;
+  } catch (err) {
+    log(`Font "${entry.name}" failed to load: ${err?.message || err}`);
+  }
+  return entry;
+}
+
+function sortUserFonts() {
+  userFonts.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
+async function loadUserFonts() {
+  const serverList = await fetchServerFontList();
+  let entries;
+  if (serverList) {
+    userFontBackend = 'server';
+    entries = await Promise.all(serverList.map((f) => registerUserFont(f, `url("${f.url}")`)));
+  } else {
+    userFontBackend = 'browser';
+    let stored = [];
+    try {
+      stored = await idbListFonts();
+    } catch (err) {
+      log(`Could not read saved fonts: ${err?.message || err}`);
+    }
+    entries = await Promise.all(stored.map(async (f) => registerUserFont(f, await f.data.arrayBuffer())));
+  }
+  userFonts = entries;
+  sortUserFonts();
+  renderUserFontList();
+}
+
+function renderUserFontList() {
+  if (userFontsHint) {
+    const where = userFontBackend === 'server'
+      ? 'Saved on the ahoy server.'
+      : 'Saved in this browser only.';
+    userFontsHint.textContent = `TTF, OTF, WOFF or WOFF2, up to 10 MB. ${where}`;
+  }
+  if (!userFontList) return;
+  userFontList.innerHTML = '';
+  userFontList.hidden = userFonts.length === 0;
+  for (const f of userFonts) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'userFontName';
+    name.textContent = f.face ? f.name : `${f.name} (failed to load)`;
+    name.style.fontFamily = f.stack;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn small secondary';
+    del.textContent = 'Delete';
+    del.addEventListener('click', () => deleteUserFont(f.id));
+    li.append(name, del);
+    userFontList.appendChild(li);
+  }
+}
+
+function refreshFontPickers() {
+  syncGlobalFontPickerFromValue();
+  renderUserFontList();
+  renderCardsUI();
+  updateMeta();
+  refreshCanvasFromSettings();
+}
+
+function fontFormatFromName(name) {
+  const m = (name || '').toLowerCase().match(USER_FONT_EXT_RE);
+  return m ? m[1] : null;
+}
+
+async function uploadUserFonts(files) {
+  let lastAdded = null;
+  const problems = [];
+  for (const file of files) {
+    const format = fontFormatFromName(file.name);
+    const name = file.name.replace(USER_FONT_EXT_RE, '').trim().slice(0, 80) || 'Font';
+    if (!format) { problems.push(`${file.name}: not a TTF, OTF, WOFF or WOFF2 file`); continue; }
+    if (file.size > MAX_USER_FONT_BYTES) { problems.push(`${file.name}: larger than 10 MB`); continue; }
+    setStatus(`Adding font ${name}…`);
+    try {
+      const buf = await file.arrayBuffer();
+      try {
+        await new FontFace('ahoy-font-probe', buf).load();
+      } catch {
+        problems.push(`${file.name}: the browser could not read this font`);
+        continue;
+      }
+      let entry;
+      if (userFontBackend === 'server') {
+        const fd = new FormData();
+        fd.append('name', name);
+        fd.append('font', file, file.name);
+        const res = await fetch('/api/fonts', { method: 'POST', body: fd });
+        if (!res.ok) {
+          problems.push(`${file.name}: ${await readApiError(res, `upload failed (${res.status})`)}`);
+          continue;
+        }
+        const { font } = await res.json();
+        entry = await registerUserFont(font, buf);
+      } else {
+        const meta = {
+          id: makeLocalId(),
+          name,
+          format,
+          size: file.size,
+          createdAt: new Date().toISOString(),
+          data: new Blob([buf], { type: USER_FONT_MIME[format] }),
+        };
+        await idbPutFont(meta);
+        entry = await registerUserFont(meta, buf);
+      }
+      userFonts.push(entry);
+      lastAdded = entry;
+    } catch (err) {
+      problems.push(`${file.name}: ${err?.message || err}`);
+    }
+  }
+  sortUserFonts();
+  if (lastAdded) {
+    fontFamilyEl.value = lastAdded.stack;
+    scheduleSaveProject();
+  }
+  refreshFontPickers();
+  if (problems.length) {
+    setStatus(`Could not add ${problems.length === 1 ? 'font' : 'some fonts'}: ${problems.join('; ')}`);
+  } else if (lastAdded) {
+    setStatus(`Added ${lastAdded.name} and set it as the Text style font. It is also under "Your fonts" on each card.`);
+  }
+}
+
+async function deleteUserFont(id) {
+  const font = userFonts.find((f) => f.id === id);
+  if (!font) return;
+  const usedBy = cards.filter((c) => (c.fontFamily || '').trim() === font.stack).length
+    + (fontFamilyEl.value.trim() === font.stack ? 1 : 0);
+  const ok = await showConfirm(
+    usedBy
+      ? `Delete "${font.name}"? Text using it will switch back to the default font.`
+      : `Delete "${font.name}"?`,
+    { title: 'Delete font', confirmLabel: 'Delete' },
+  );
+  if (!ok) return;
+  try {
+    if (userFontBackend === 'server') {
+      const res = await fetch(`/api/fonts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw new Error(await readApiError(res, `delete failed (${res.status})`));
+    } else {
+      await idbDeleteFont(id);
+    }
+  } catch (err) {
+    setStatus(`Could not delete font: ${err?.message || err}`);
+    return;
+  }
+  if (font.face) document.fonts.delete(font.face);
+  userFonts = userFonts.filter((f) => f.id !== id);
+  if (fontFamilyEl.value.trim() === font.stack) fontFamilyEl.value = DEFAULT_FONT_STACK;
+  for (const c of cards) {
+    if ((c.fontFamily || '').trim() === font.stack) c.fontFamily = undefined;
+  }
+  refreshFontPickers();
+  scheduleSaveProject();
+  setStatus(`Deleted ${font.name}.`);
 }
 
 const PRESET_OPTIONS = `
@@ -479,6 +719,9 @@ function openDraftDb() {
       }
       if (!db.objectStoreNames.contains(TEMPLATE_STORE)) {
         db.createObjectStore(TEMPLATE_STORE);
+      }
+      if (!db.objectStoreNames.contains(USER_FONT_STORE)) {
+        db.createObjectStore(USER_FONT_STORE);
       }
     };
   });
@@ -2421,11 +2664,7 @@ function renderCardsUI() {
           <input data-field="font-size" type="number" min="12" max="200" placeholder="Default" />
         </label>
       </div>
-      <label class="fontCustomWrap" data-field="font-family-custom-wrap" hidden>
-        Custom font
-        <input data-field="font-family" type="text" placeholder="e.g. Futura, Helvetica, sans-serif" />
-      </label>
-      <div class="hint cardFontHint">Leave font on Default to use Text style. Custom lets you type any CSS font stack.</div>
+      <div class="hint cardFontHint">Leave font on Default to use Text style. Upload your own fonts under Text style.</div>
 
       <div class="cardError" data-field="error" style="display:none;">Cannot be empty — add text or an image.</div>
 
@@ -2459,8 +2698,6 @@ function renderCardsUI() {
     const durationSuggestVal = wrap.querySelector('[data-field="duration-suggest-val"]');
     const textPresetSel = wrap.querySelector('select[data-field="text-preset"]');
     const fontFamilyPreset = wrap.querySelector('select[data-field="font-family-preset"]');
-    const fontFamilyCustomWrapEl = wrap.querySelector('[data-field="font-family-custom-wrap"]');
-    const fontFamilyInput = wrap.querySelector('input[data-field="font-family"]');
     const fontSizeInput = wrap.querySelector('input[data-field="font-size"]');
     const imagePresetSel = wrap.querySelector('select[data-field="image-preset"]');
     const imageScale = wrap.querySelector('input[data-field="image-scale"]');
@@ -2532,27 +2769,12 @@ function renderCardsUI() {
     autosizeTA(ta);
 
     dur.value = Number(c.duration || 0).toString();
-    fillFontPresetSelect(fontFamilyPreset, { includeCardDefault: true });
     textPresetSel.value = c.pos?.preset || 'center';
-    fontFamilyInput.value = (c.fontFamily || '').trim();
     fontSizeInput.value = Number.isFinite(Number(c.fontSize)) && Number(c.fontSize) > 0
       ? String(c.fontSize)
       : '';
 
-    const syncCardFontPickerUi = () => {
-      const family = (cards[idx].fontFamily || '').trim();
-      if (!fontFamilyPreset) return;
-      if (!family) {
-        fontFamilyPreset.value = 'card-default';
-        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = true;
-        return;
-      }
-      const presetId = matchFontPresetId(family);
-      fontFamilyPreset.value = presetId;
-      if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = presetId !== 'custom';
-      if (presetId === 'custom') fontFamilyInput.value = family;
-    };
-    syncCardFontPickerUi();
+    fillFontSelect(fontFamilyPreset, c.fontFamily, { includeCardDefault: true });
     if (c.image?.el) {
       imagePresetSel.value = getImagePos(c).preset;
       imageScale.value = String(getImageScalePct(c));
@@ -2631,21 +2853,7 @@ function renderCardsUI() {
     });
 
     const syncCardFontFromInputs = () => {
-      const presetId = fontFamilyPreset?.value || 'card-default';
-      if (presetId === 'card-default') {
-        cards[idx].fontFamily = undefined;
-        fontFamilyInput.value = '';
-        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = true;
-      } else if (presetId === 'custom') {
-        const family = fontFamilyInput.value.trim();
-        cards[idx].fontFamily = family || undefined;
-        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = false;
-      } else {
-        const preset = getFontPresetById(presetId);
-        cards[idx].fontFamily = preset.value || undefined;
-        fontFamilyInput.value = preset.value || '';
-        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = true;
-      }
+      cards[idx].fontFamily = fontFamilyPreset?.value || undefined;
       const size = Number(fontSizeInput.value);
       if (Number.isFinite(size) && size > 0) cards[idx].fontSize = clamp(size, 12, 200);
       else delete cards[idx].fontSize;
@@ -2654,20 +2862,7 @@ function renderCardsUI() {
       if (!isPreviewing) redrawIdle();
     };
 
-    fontFamilyPreset?.addEventListener('change', () => {
-      if (fontFamilyPreset.value === 'custom') {
-        if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = false;
-        if (!fontFamilyInput.value.trim() && cards[idx].fontFamily) {
-          fontFamilyInput.value = cards[idx].fontFamily;
-        }
-      }
-      syncCardFontFromInputs();
-    });
-    fontFamilyInput.addEventListener('input', () => {
-      if (fontFamilyPreset) fontFamilyPreset.value = 'custom';
-      if (fontFamilyCustomWrapEl) fontFamilyCustomWrapEl.hidden = false;
-      syncCardFontFromInputs();
-    });
+    fontFamilyPreset?.addEventListener('change', syncCardFontFromInputs);
     fontSizeInput.addEventListener('input', syncCardFontFromInputs);
     wrap.classList.toggle('cardItem-customFont', cardUsesCustomTextStyle(c));
 
@@ -3364,6 +3559,11 @@ resolutionSel?.addEventListener('change', () => {
 
 async function initApp() {
   initFontPicker();
+  try {
+    await loadUserFonts();
+  } catch (err) {
+    log(`Could not load uploaded fonts: ${err?.message || err}`);
+  }
   initFontResolutionTracking();
   syncBgVideoControls();
   syncAudioUi();
@@ -3403,4 +3603,4 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-initApp();
+initApp();

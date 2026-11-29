@@ -31,6 +31,7 @@ _App walkthrough (screen recording) coming soon._
 - **Teach a quick workflow** — Drop screenshots onto cards and walk users through a process in the same format as an announcement — no full video editor required.
 - **Control timing** — Set how long each card stays on screen. Not sure? Click the **Suggested** time under Seconds and it picks a readable length based on the card's word and character count.
 - **Style text per card** — Set a default font under **Text style**, then override font or size on individual cards (e.g. a quiet `[ahoy]` whisper on the last card).
+- **Use your own fonts** — **Upload font** (TTF, OTF, WOFF, WOFF2) under **Text style**. Uploads show up under **Your fonts** in every font menu, previewed in their own typeface, and render in the preview and exported MP4. In Docker they're saved on the server; when running from source with a plain static server they're saved in your browser.
 - **Position everything visually** — Click a card, then drag text and images in the preview until the layout looks right. No coordinate math.
 - **Add atmosphere (optional)** — Background image or video (with mute/loop controls), light grain, quick fades, background music — or skip all of it and keep the classic black bump look.
 - **Choose output size** — **Output** sets resolution and FPS; font size scales automatically when you change resolution.
@@ -55,8 +56,15 @@ services:
     container_name: ahoy
     ports:
       - "1234:80"
+    volumes:
+      - ahoy-data:/data
     restart: unless-stopped
+
+volumes:
+  ahoy-data:
 ```
+
+The `ahoy-data` volume keeps uploaded fonts across container updates.
 
 Or from a git clone:
 
@@ -120,7 +128,7 @@ For the most reliable **Export MP4** experience (especially in Firefox), use the
    - Optionally set **Font override** / **Size override** for that card only
    - Use **Text position** / **Image position** dropdowns, or click the card and **drag in the preview**
 3. Use the **grip** (six dots) on a card to drag and reorder cards.
-4. Optional: under **Output**, pick resolution and FPS. Under **Background** and **Audio**, add a backdrop or music. Under **Text style**, set the default font, fade, and grain.
+4. Optional: under **Output**, pick resolution and FPS. Under **Background** and **Audio**, add a backdrop or music. Under **Text style**, set the default font (or **Upload font** to add your own), fade, and grain. Delete an uploaded font from the list under the upload button.
 5. Click **Preview** to watch the full timeline. Click **Stop** when done.
 
 ### Export and use on Plex

@@ -23,7 +23,18 @@ python3 -m http.server 1234
 
 Good for: cards, text, drag, draft save, styling, preview layout.
 
-Not full prod: no server-side MP4 mux, no real Docker/nginx stack.
+Not full prod: no server-side MP4 mux, no real Docker/nginx stack. Uploaded fonts are stored in browser IndexedDB in this mode (no `/api/fonts`).
+
+**Local Node server (optional)** — exercises `server/` APIs (e.g. font storage) without Docker:
+
+```bash
+cd ~/projects/ahoy-bump-maker/server
+npm install --no-package-lock   # once; express + multer
+PUBLIC_DIR=../web DATA_DIR=./data PORT=1236 node server.js
+# open http://localhost:1236 — fonts saved under server/data/fonts (gitignored)
+```
+
+MP4 mux still needs `ffmpeg` on PATH; everything else matches the container.
 
 **Dev container** — full stack without touching prod:
 
@@ -50,8 +61,10 @@ dev  ──(test on :1235)──► merge ──► main ──(auto :latest)─
 
 ## Dockhand compose files
 
-- **Prod:** `docker-compose.yml` → port **1234**, image **:latest**
-- **Dev:** `docker-compose.dev.yml` → port **1235**, image **:dev**
+- **Prod:** `docker-compose.yml` → port **1234**, image **:latest**, volume **ahoy-data** → `/data`
+- **Dev:** `docker-compose.dev.yml` → port **1235**, image **:dev**, volume **ahoy-dev-data** → `/data`
+
+`/data` (`DATA_DIR`) holds server-side user data (currently uploaded fonts in `/data/fonts`). Existing stacks need the `volumes:` block added in Dockhand, or uploads are lost on recreate.
 
 Do not add nginx `entrypoint`/`command` overrides — the image uses Node (`CMD ["node", "server.js"]`).
 
@@ -107,7 +120,7 @@ On Windows, some editors save `Dockerfile`, `.dockerignore`, and workflow YAML a
 
 ```
 web/           Browser app (canvas editor, cards, export UI)
-server/        Node + Express + ffmpeg (Docker only): static files + /api/mux-mp4
+server/        Node + Express + ffmpeg: static files, /api/mux-mp4, /api/fonts
 Dockerfile     Production image
 docker-compose.yml      Prod stack
 docker-compose.dev.yml  Dev stack
@@ -121,9 +134,18 @@ assets/        README demo GIF/MP4 (not in Docker image)
 
 Health check: `GET /api/health` → `{"ok":true,"mux":"ffmpeg"}`
 
+## Font API
+
+- `GET /api/fonts` → `{ fonts: [{ id, name, format, size, createdAt, url }] }`
+- `POST /api/fonts` (multipart `font`, optional `name`) → `201 { font }`; TTF/OTF/WOFF/WOFF2 sniffed by magic bytes, 10 MB cap
+- `GET /api/fonts/:id/file` → font bytes (immutable cache)
+- `DELETE /api/fonts/:id`
+
+Stored as `DATA_DIR/fonts/<id>.<ext>` + `index.json`. The editor uses this API when `GET /api/fonts` returns JSON, otherwise falls back to an IndexedDB `fonts` store (DB version 3). Uploaded fonts are referenced in drafts/templates as the CSS stack `"ahoy-font-<id>", Helvetica Neue, Arial, sans-serif`, so a missing font falls back to the default look and shows as "Missing uploaded font". Older drafts with a typed custom stack show as "Saved: <family>" in the menu.
+
 ## Editor implementation notes
 
-- **Draft persistence:** IndexedDB (`ahoy-draft-db`), with localStorage migration fallback. Audio/background blobs capped at **32 MB** each for draft storage; user sees a status message if exceeded.
+- **Draft persistence:** IndexedDB (`ahoy-draft-db`, stores `draft`, `templates`, `fonts`), with localStorage migration fallback. Audio/background blobs capped at **32 MB** each for draft storage; user sees a status message if exceeded.
 - **Branding:** production assets are `web/assets/ahoy-logo.svg` (pure `[ahoy]` wordmark) and `web/assets/ahoy-mark.svg` (`[a]` favicon). Logo experiments (megaphone, ship mockups) stay gitignored under `web/assets/`.
 - **README policy:** document user-visible behavior only. Dev branches, CI tags, WSL setup, and contributor pointers belong here (or `AGENTS.md`), not in README.
 

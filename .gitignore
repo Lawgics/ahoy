@@ -14,6 +14,10 @@ web/assets/ship-*
 scripts/write-megaphone-assets.py
 scripts/write-ship-*.py
 
+# Local Node server (Docker uses /data volume)
+server/node_modules/
+server/data/
+
 # OS
 .DS_Store
 Thumbs.db

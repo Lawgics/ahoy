@@ -10,6 +10,9 @@ RUN npm install --omit=dev
 COPY server/server.js ./
 COPY web/ ./public/
 
+ENV DATA_DIR=/data
+RUN mkdir -p /data
+
 EXPOSE 80
 
 CMD ["node", "server.js"]

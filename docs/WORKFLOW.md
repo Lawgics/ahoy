@@ -23,18 +23,19 @@ python3 -m http.server 1234
 
 Good for: cards, text, drag, draft save, styling, preview layout.
 
-Not full prod: no server-side MP4 mux, no real Docker/nginx stack. Uploaded fonts are stored in browser IndexedDB in this mode (no `/api/fonts`).
+Not full prod: no server-side MP4 mux, no real Docker/nginx stack. The Library, templates, and exports live in browser IndexedDB in this mode (no `/api/library`), and Settings → Output folder is disabled.
 
-**Local Node server (optional)** — exercises `server/` APIs (e.g. font storage) without Docker:
+**Local Node server (optional)** — exercises `server/` APIs (Library, templates, exports, settings, output folder) without Docker:
 
 ```bash
 cd ~/projects/ahoy-bump-maker/server
 npm install --no-package-lock   # once; express + multer
-PUBLIC_DIR=../web DATA_DIR=./data PORT=1236 node server.js
-# open http://localhost:1236 — fonts saved under server/data/fonts (gitignored)
+mkdir -p /tmp/ahoy-output
+PUBLIC_DIR=../web DATA_DIR=./data OUTPUT_DIR=/tmp/ahoy-output PORT=1236 node server.js
+# open http://localhost:1236 — data under server/data (gitignored); output folder root is /tmp/ahoy-output
 ```
 
-MP4 mux still needs `ffmpeg` on PATH; everything else matches the container.
+MP4 mux still needs `ffmpeg` on PATH; everything else matches the container. Omit `OUTPUT_DIR` (or point it at a missing folder) to see the "not mounted" state.
 
 **Dev container** — full stack without touching prod:
 
@@ -64,7 +65,9 @@ dev  ──(test on :1235)──► merge ──► main ──(auto :latest)─
 - **Prod:** `docker-compose.yml` → port **1234**, image **:latest**, volume **ahoy-data** → `/data`
 - **Dev:** `docker-compose.dev.yml` → port **1235**, image **:dev**, volume **ahoy-dev-data** → `/data`
 
-`/data` (`DATA_DIR`) holds server-side user data (currently uploaded fonts in `/data/fonts`). Existing stacks need the `volumes:` block added in Dockhand, or uploads are lost on recreate.
+`/data` (`DATA_DIR`) holds server-side user data (Library, templates, exports, settings; layout below). Existing stacks need the `volumes:` block added in Dockhand, or it is lost on recreate.
+
+`/output` (`OUTPUT_DIR`) is optional. Both compose files carry a commented `# - /path/to/plex/prerolls:/output` line; uncomment it with a real host path to enable **Settings → Output folder**. It is left commented because Docker would otherwise create an empty host folder at the placeholder path. The image does not create `/output`, so "is it a directory" doubles as "is it mounted". The container runs as root, so files written there are root-owned on the host.
 
 Do not add nginx `entrypoint`/`command` overrides — the image uses Node (`CMD ["node", "server.js"]`).
 
@@ -120,7 +123,7 @@ On Windows, some editors save `Dockerfile`, `.dockerignore`, and workflow YAML a
 
 ```
 web/           Browser app (canvas editor, cards, export UI)
-server/        Node + Express + ffmpeg: static files, /api/mux-mp4, /api/fonts
+server/        Node + Express + ffmpeg: static files, /api/mux-mp4, /api/library, /api/templates, /api/exports, /api/settings
 Dockerfile     Production image
 docker-compose.yml      Prod stack
 docker-compose.dev.yml  Dev stack
@@ -134,18 +137,52 @@ assets/        README demo GIF/MP4 (not in Docker image)
 
 Health check: `GET /api/health` → `{"ok":true,"mux":"ffmpeg"}`
 
-## Font API
+## Server data layout (`DATA_DIR`)
 
-- `GET /api/fonts` → `{ fonts: [{ id, name, format, size, createdAt, url }] }`
-- `POST /api/fonts` (multipart `font`, optional `name`) → `201 { font }`; TTF/OTF/WOFF/WOFF2 sniffed by magic bytes, 10 MB cap
-- `GET /api/fonts/:id/file` → font bytes (immutable cache)
-- `DELETE /api/fonts/:id`
+```
+library/index.json            [{ id, kind, name, ext, mime, size, createdAt }]
+library/files/<id>.<ext>      kind = image | video | audio | font
+templates/<id>.json           full template record (see below)
+exports/index.json            [{ id, title, year, size, createdAt, outputPath }]
+exports/files/<id>.mp4
+settings.json                 { outputFolder }
+tmp/                          multer upload staging (cleared on start)
+```
 
-Stored as `DATA_DIR/fonts/<id>.<ext>` + `index.json`. The editor uses this API when `GET /api/fonts` returns JSON, otherwise falls back to an IndexedDB `fonts` store (DB version 3). Uploaded fonts are referenced in drafts/templates as the CSS stack `"ahoy-font-<id>", Helvetica Neue, Arial, sans-serif`, so a missing font falls back to the default look and shows as "Missing uploaded font". Older drafts with a typed custom stack show as "Saved: <family>" in the menu.
+On startup a legacy `fonts/index.json` (font upload, before the Library) is moved into the Library with the **same ids**, so existing `"ahoy-font-<id>"` stacks keep working; the old index is renamed `index.json.migrated`.
+
+## Library API
+
+- `GET /api/library?kind=image,video` → `{ assets: [{ id, kind, name, ext, mime, size, createdAt, url }] }` (kind filter optional)
+- `POST /api/library` (multipart `files`, up to 100) → `201 { assets, errors: [{ name, error }] }`. Kind: font magic bytes first (TTF/OTF/WOFF/WOFF2, 10 MB cap), then extension, then MIME. 1 GB per file.
+- `GET /api/library/:id/file` → bytes with Range support, `nosniff`, sandbox CSP, immutable cache
+- `PATCH /api/library/:id` `{ name }` → `{ asset }`
+- `DELETE /api/library/:id`
+
+## Templates API
+
+- `GET /api/templates` → `{ templates: [{ id, name, savedAt, cardCount, hasAudio, hasBackground }] }`
+- `GET /api/templates/:id` → `{ template }`
+- `POST /api/templates` (JSON, 5 MB) → `201 { template }`; `409` if the name exists (case-insensitive)
+- `PUT /api/templates/:id` (replace), `PATCH /api/templates/:id` `{ name }`, `DELETE /api/templates/:id`
+
+Template record (v2): `{ kind: 'ahoy-template', version: 2, name, cards, settings, audio, background, ... }`, with media as Library refs (`image: { assetId, name, scale, pos }`, `audio: { assetId, name, ext }`, `background: { assetId, type, name }`). Export/import file (`*.ahoy.json`): `{ kind: 'ahoy-template-bundle', version: 2, template, assets: [{ id, kind, name, ext, mime, size, data: base64 }] }`, covering card images, audio, background, and any `ahoy-font-<id>` in font stacks. On import, assets already in the Library (same id and size) are reused; the rest are uploaded and ids/font stacks remapped. v1 template files (inline `dataUrl` media) still import: their media is moved into the Library.
+
+## Exports + settings API
+
+- `POST /api/exports` (multipart `video`, `title`, `year`) → `201 { export, outputError }`. If an output folder is set, the MP4 is also copied (overwrite) to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`. The title is sanitized (`:` → ` - `, slashes → space, `<>"|?*` dropped); year defaults to the current year.
+- `GET /api/exports` → `{ exports: [{ id, title, year, fileName, size, createdAt, outputPath, url }] }`
+- `GET /api/exports/:id/file[?download]`, `DELETE /api/exports/:id` (output-folder copy is kept)
+- `GET /api/settings` → `{ settings: { outputFolder, outputRoot, outputRootAvailable } }`
+- `PUT /api/settings` `{ outputFolder }`: empty turns it off; otherwise must resolve to `OUTPUT_DIR` or inside it, and must be writable (created if missing). Relative values resolve against `OUTPUT_DIR`.
+
+The editor picks the server backend when `GET /api/library` returns JSON; otherwise `web/storage.js` uses IndexedDB with the same shapes (templates keyed by name, exports kept as blobs). Fonts are referenced as the CSS stack `"ahoy-font-<id>", Helvetica Neue, Arial, sans-serif`, so a missing font falls back to the default look and shows as "Missing uploaded font". Older drafts with a typed custom stack show as "Saved: <family>".
 
 ## Editor implementation notes
 
-- **Draft persistence:** IndexedDB (`ahoy-draft-db`, stores `draft`, `templates`, `fonts`), with localStorage migration fallback. Audio/background blobs capped at **32 MB** each for draft storage; user sees a status message if exceeded.
+- **Draft persistence:** IndexedDB (`ahoy-draft-db` v4, stores `draft`, `templates`, `library`, `exports`; the v3 `fonts` store is folded into `library` on upgrade), with localStorage fallback. Draft v2 stores Library refs (`assetId`). v1 drafts with inline `dataUrl` media still load; that media is uploaded into the Library in the background and the draft is rewritten. Media that could not be added to the Library (upload failed) is kept inline up to **32 MB** with a status warning; bundled app assets (the example dog) are saved by URL (`src`).
+- **Upload flow:** every upload button opens the source menu (`web/library-ui.js`): computer uploads go to the Library first, then attach by asset; if the upload fails the file is used from an object URL for the session. On first load in server mode, templates found in the browser's IndexedDB are offered for a one-time import (`localStorage['ahoy-browser-templates-migration']`); Library → Templates keeps an import button until it succeeds.
+- **Views:** Bumps / Library / Collection / Settings tabs, routed by hash (`#/library`, `#/settings`, …). The topbar editor actions only show on Bumps.
 - **Branding:** production assets are `web/assets/ahoy-logo.svg` (pure `[ahoy]` wordmark) and `web/assets/ahoy-mark.svg` (`[a]` favicon). Logo experiments (megaphone, ship mockups) stay gitignored under `web/assets/`.
 - **README policy:** document user-visible behavior only. Dev branches, CI tags, WSL setup, and contributor pointers belong here (or `AGENTS.md`), not in README.
 

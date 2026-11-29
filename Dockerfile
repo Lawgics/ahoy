@@ -11,6 +11,7 @@ COPY server/server.js ./
 COPY web/ ./public/
 
 ENV DATA_DIR=/data
+ENV OUTPUT_DIR=/output
 RUN mkdir -p /data
 
 EXPOSE 80

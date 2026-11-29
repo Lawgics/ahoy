@@ -1,3 +1,6 @@
+import * as storage from './storage.js';
+import { initLibraryUi, toast, describeUploadErrors } from './library-ui.js';
+
 const $ = (sel) => document.querySelector(sel);
 
 const canvas = $('#canvas');
@@ -37,7 +40,6 @@ const promptDialogInput = $('#promptDialogInput');
 const promptDialogOk = $('#promptDialogOk');
 const promptDialogCancel = $('#promptDialogCancel');
 
-const audioFile = $('#audioFile');
 const btnBrowseAudio = $('#btnBrowseAudio');
 const btnClearAudio = $('#btnClearAudio');
 const audioFileName = $('#audioFileName');
@@ -46,7 +48,6 @@ const audioPlayer = $('#audioPlayer');
 const downloadLink = $('#downloadLink');
 const resultVideo = $('#resultVideo');
 
-const bgFile = $('#bgFile');
 const btnBrowseBg = $('#btnBrowseBg');
 const btnClearBg = $('#btnClearBg');
 const bgFileName = $('#bgFileName');
@@ -68,7 +69,6 @@ const fpsSel = $('#fps');
 const fontFamilyEl = $('#fontFamily');
 const fontFamilyPresetEl = $('#fontFamilyPreset');
 const btnUploadFont = $('#btnUploadFont');
-const fontUploadFile = $('#fontUploadFile');
 const userFontList = $('#userFontList');
 const userFontsHint = $('#userFontsHint');
 const fontPreviewEl = $('#fontPreview');
@@ -77,21 +77,35 @@ const enableFadeEl = $('#enableFade');
 const enableGrainEl = $('#enableGrain');
 const previewFrame = $('#previewFrame');
 const optionTabs = [...document.querySelectorAll('.optionTab')];
+const appNavTabs = [...document.querySelectorAll('.appNavTab')];
+const bumpsActions = $('#bumpsActions');
+const exportTitleEl = $('#exportTitle');
+const exportYearEl = $('#exportYear');
+const exportNameHint = $('#exportNameHint');
+const settingsOutputForm = $('#settingsOutputForm');
+const settingsOutputFolder = $('#settingsOutputFolder');
+const settingsOutputStatus = $('#settingsOutputStatus');
+const btnSaveOutputFolder = $('#btnSaveOutputFolder');
+const btnClearOutputFolder = $('#btnClearOutputFolder');
 
 const STORAGE_KEY = 'ahoy-draft-v1';
-const DRAFT_DB_NAME = 'ahoy-draft-db';
-const DRAFT_STORE = 'draft';
-const TEMPLATE_STORE = 'templates';
+const DRAFT_VERSION = 2;
 const TEMPLATE_KIND = 'ahoy-template';
-const TEMPLATE_VERSION = 1;
+const TEMPLATE_BUNDLE_KIND = 'ahoy-template-bundle';
+const TEMPLATE_VERSION = 2;
 const TEMPLATES_PANEL_KEY = 'ahoy-templates-panel-open';
+const TEMPLATE_MIGRATION_KEY = 'ahoy-browser-templates-migration';
 const OPTION_TAB_KEY = 'ahoy-option-tab';
-const DB_VERSION = 3;
-const MAX_CARD_IMAGE_BYTES = 8 * 1024 * 1024;
-const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
-const MAX_BG_BYTES = 32 * 1024 * 1024;
+const VIEWS = ['bumps', 'library', 'collection', 'settings'];
+// Only for media that could not be saved to the Library and has to ride along in the draft.
+const MAX_EMBED_BYTES = 32 * 1024 * 1024;
 let saveProjectTimer = null;
 let audioObjectUrl = null;
+// { assetId, name, ext } for the loaded audio, or null when it is not in the Library.
+let audioSource = null;
+let serverSettings = null;
+let libraryUi = null;
+let currentView = 'bumps';
 let exportResultUrl = null;
 let canvasTextEditEl = null;
 let canvasTextEditCardIdx = null;
@@ -115,15 +129,11 @@ const FONT_PRESETS = [
   { id: 'comic', label: 'Comic Sans MS', value: '"Comic Sans MS", "Comic Sans", cursive' },
 ];
 
-const USER_FONT_STORE = 'fonts';
 const USER_FONT_FAMILY_PREFIX = 'ahoy-font-';
-const USER_FONT_EXT_RE = /\.(ttf|otf|woff2?)$/i;
-const USER_FONT_MIME = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2' };
-const MAX_USER_FONT_BYTES = 10 * 1024 * 1024;
+const USER_FONT_ID_RE = /"ahoy-font-([0-9a-f-]{36})"/g;
 
 // { id, name, stack, face } — face is null when the file failed to load
 let userFonts = [];
-let userFontBackend = null; // 'server' | 'browser'
 
 function userFontStack(id) {
   return `"${USER_FONT_FAMILY_PREFIX}${id}", ${DEFAULT_FONT_STACK}`;
@@ -185,88 +195,46 @@ function syncGlobalFontPickerFromValue() {
   }
 }
 
+function setTextStyleFont(stack) {
+  fontFamilyEl.value = stack || DEFAULT_FONT_STACK;
+  syncGlobalFontPickerFromValue();
+  updateMeta();
+  refreshCanvasFromSettings();
+  scheduleSaveProject();
+}
+
 function initFontPicker() {
   if (!fontFamilyEl.value.trim()) fontFamilyEl.value = DEFAULT_FONT_STACK;
   syncGlobalFontPickerFromValue();
 
   fontFamilyPresetEl?.addEventListener('change', () => {
-    fontFamilyEl.value = fontFamilyPresetEl.value || DEFAULT_FONT_STACK;
-    syncGlobalFontPickerFromValue();
-    updateMeta();
-    refreshCanvasFromSettings();
-    scheduleSaveProject();
+    setTextStyleFont(fontFamilyPresetEl.value);
   });
 
-  btnUploadFont?.addEventListener('click', () => fontUploadFile?.click());
-  fontUploadFile?.addEventListener('change', async () => {
-    const files = [...(fontUploadFile.files || [])];
-    fontUploadFile.value = '';
-    if (files.length) await uploadUserFonts(files);
-  });
-}
-
-function makeLocalId() {
-  if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-async function idbListFonts() {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(USER_FONT_STORE, 'readonly');
-    const req = tx.objectStore(USER_FONT_STORE).getAll();
-    req.onsuccess = () => { db.close(); resolve(req.result || []); };
-    req.onerror = () => reject(req.error);
+  btnUploadFont?.addEventListener('click', async () => {
+    const choice = await libraryUi.chooseMedia(btnUploadFont, {
+      kinds: ['font'], title: 'Choose a font', multiple: true,
+    });
+    if (!choice) return;
+    if (choice.files) {
+      await uploadUserFonts(choice.files);
+      return;
+    }
+    const font = userFonts.find((f) => f.id === choice.asset.id) || await registerUserFont(choice.asset);
+    if (!userFonts.includes(font)) {
+      userFonts.push(font);
+      sortUserFonts();
+    }
+    setTextStyleFont(font.stack);
+    refreshFontPickers();
+    setStatus(`Set ${font.name} as the Text style font.`);
   });
 }
 
-async function idbPutFont(font) {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(USER_FONT_STORE, 'readwrite');
-    tx.objectStore(USER_FONT_STORE).put(font, font.id);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function idbDeleteFont(id) {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(USER_FONT_STORE, 'readwrite');
-    tx.objectStore(USER_FONT_STORE).delete(id);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function readApiError(res, fallback) {
-  try {
-    const j = await res.json();
-    if (j?.error) return j.error;
-  } catch { /* non-JSON body */ }
-  return fallback;
-}
-
-async function fetchServerFontList() {
-  try {
-    const res = await fetch('/api/fonts', { headers: { Accept: 'application/json' } });
-    if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) return null;
-    const j = await res.json();
-    return Array.isArray(j?.fonts) ? j.fonts : null;
-  } catch {
-    return null;
-  }
-}
-
-async function registerUserFont(meta, source) {
+async function registerUserFont(meta) {
   const entry = { id: meta.id, name: meta.name || 'Font', stack: userFontStack(meta.id), face: null };
   try {
-    const face = new FontFace(`${USER_FONT_FAMILY_PREFIX}${meta.id}`, source);
+    const face = new FontFace(`${USER_FONT_FAMILY_PREFIX}${meta.id}`, `url("${meta.url}")`);
     await face.load();
     document.fonts.add(face);
     entry.face = face;
@@ -281,31 +249,38 @@ function sortUserFonts() {
 }
 
 async function loadUserFonts() {
-  const serverList = await fetchServerFontList();
-  let entries;
-  if (serverList) {
-    userFontBackend = 'server';
-    entries = await Promise.all(serverList.map((f) => registerUserFont(f, `url("${f.url}")`)));
-  } else {
-    userFontBackend = 'browser';
-    let stored = [];
-    try {
-      stored = await idbListFonts();
-    } catch (err) {
-      log(`Could not read saved fonts: ${err?.message || err}`);
-    }
-    entries = await Promise.all(stored.map(async (f) => registerUserFont(f, await f.data.arrayBuffer())));
+  let list = [];
+  try {
+    list = await storage.listAssets(['font']);
+  } catch (err) {
+    log(`Could not read saved fonts: ${err?.message || err}`);
   }
-  userFonts = entries;
+  for (const f of userFonts) if (f.face) document.fonts.delete(f.face);
+  userFonts = await Promise.all(list.map((f) => registerUserFont(f)));
   sortUserFonts();
   renderUserFontList();
 }
 
+async function addFontAssets(assets) {
+  const added = [];
+  for (const asset of assets) {
+    if (asset.kind !== 'font' || userFonts.some((f) => f.id === asset.id)) continue;
+    const entry = await registerUserFont(asset);
+    userFonts.push(entry);
+    added.push(entry);
+  }
+  if (added.length) {
+    sortUserFonts();
+    refreshFontPickers();
+  }
+  return added;
+}
+
 function renderUserFontList() {
   if (userFontsHint) {
-    const where = userFontBackend === 'server'
-      ? 'Saved on the ahoy server.'
-      : 'Saved in this browser only.';
+    const where = storage.isServer()
+      ? 'Saved to the Library on the ahoy server.'
+      : 'Saved to the Library in this browser only.';
     userFontsHint.textContent = `TTF, OTF, WOFF or WOFF2, up to 10 MB. ${where}`;
   }
   if (!userFontList) return;
@@ -335,94 +310,50 @@ function refreshFontPickers() {
   refreshCanvasFromSettings();
 }
 
-function fontFormatFromName(name) {
-  const m = (name || '').toLowerCase().match(USER_FONT_EXT_RE);
-  return m ? m[1] : null;
-}
-
 async function uploadUserFonts(files) {
-  let lastAdded = null;
   const problems = [];
+  const readable = [];
   for (const file of files) {
-    const format = fontFormatFromName(file.name);
-    const name = file.name.replace(USER_FONT_EXT_RE, '').trim().slice(0, 80) || 'Font';
-    if (!format) { problems.push(`${file.name}: not a TTF, OTF, WOFF or WOFF2 file`); continue; }
-    if (file.size > MAX_USER_FONT_BYTES) { problems.push(`${file.name}: larger than 10 MB`); continue; }
-    setStatus(`Adding font ${name}…`);
+    if (storage.guessKindFromFile(file) !== 'font') {
+      problems.push(`${file.name}: not a TTF, OTF, WOFF or WOFF2 file`);
+      continue;
+    }
     try {
-      const buf = await file.arrayBuffer();
-      try {
-        await new FontFace('ahoy-font-probe', buf).load();
-      } catch {
-        problems.push(`${file.name}: the browser could not read this font`);
-        continue;
-      }
-      let entry;
-      if (userFontBackend === 'server') {
-        const fd = new FormData();
-        fd.append('name', name);
-        fd.append('font', file, file.name);
-        const res = await fetch('/api/fonts', { method: 'POST', body: fd });
-        if (!res.ok) {
-          problems.push(`${file.name}: ${await readApiError(res, `upload failed (${res.status})`)}`);
-          continue;
-        }
-        const { font } = await res.json();
-        entry = await registerUserFont(font, buf);
-      } else {
-        const meta = {
-          id: makeLocalId(),
-          name,
-          format,
-          size: file.size,
-          createdAt: new Date().toISOString(),
-          data: new Blob([buf], { type: USER_FONT_MIME[format] }),
-        };
-        await idbPutFont(meta);
-        entry = await registerUserFont(meta, buf);
-      }
-      userFonts.push(entry);
-      lastAdded = entry;
-    } catch (err) {
-      problems.push(`${file.name}: ${err?.message || err}`);
+      await new FontFace('ahoy-font-probe', await file.arrayBuffer()).load();
+      readable.push(file);
+    } catch {
+      problems.push(`${file.name}: the browser could not read this font`);
     }
   }
-  sortUserFonts();
-  if (lastAdded) {
-    fontFamilyEl.value = lastAdded.stack;
-    scheduleSaveProject();
+  let lastAdded = null;
+  if (readable.length) {
+    setStatus(`Adding ${readable.length === 1 ? readable[0].name : `${readable.length} fonts`}…`);
+    try {
+      const { assets, errors } = await storage.uploadAssets(readable);
+      problems.push(...errors.map((e) => `${e.name}: ${e.error}`));
+      const added = await addFontAssets(assets);
+      lastAdded = added[added.length - 1] || null;
+    } catch (err) {
+      problems.push(err?.message || String(err));
+    }
   }
+  if (lastAdded) setTextStyleFont(lastAdded.stack);
   refreshFontPickers();
   if (problems.length) {
     setStatus(`Could not add ${problems.length === 1 ? 'font' : 'some fonts'}: ${problems.join('; ')}`);
   } else if (lastAdded) {
-    setStatus(`Added ${lastAdded.name} and set it as the Text style font. It is also under "Your fonts" on each card.`);
+    setStatus(`Added ${lastAdded.name} to the Library and set it as the Text style font. It is also under "Your fonts" on each card.`);
   }
 }
 
-async function deleteUserFont(id) {
+function fontUsageCount(stack) {
+  return cards.filter((c) => (c.fontFamily || '').trim() === stack).length
+    + (fontFamilyEl.value.trim() === stack ? 1 : 0);
+}
+
+function forgetUserFont(id) {
   const font = userFonts.find((f) => f.id === id);
   if (!font) return;
-  const usedBy = cards.filter((c) => (c.fontFamily || '').trim() === font.stack).length
-    + (fontFamilyEl.value.trim() === font.stack ? 1 : 0);
-  const ok = await showConfirm(
-    usedBy
-      ? `Delete "${font.name}"? Text using it will switch back to the default font.`
-      : `Delete "${font.name}"?`,
-    { title: 'Delete font', confirmLabel: 'Delete' },
-  );
-  if (!ok) return;
-  try {
-    if (userFontBackend === 'server') {
-      const res = await fetch(`/api/fonts/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (!res.ok && res.status !== 404) throw new Error(await readApiError(res, `delete failed (${res.status})`));
-    } else {
-      await idbDeleteFont(id);
-    }
-  } catch (err) {
-    setStatus(`Could not delete font: ${err?.message || err}`);
-    return;
-  }
   if (font.face) document.fonts.delete(font.face);
   userFonts = userFonts.filter((f) => f.id !== id);
   if (fontFamilyEl.value.trim() === font.stack) fontFamilyEl.value = DEFAULT_FONT_STACK;
@@ -431,6 +362,25 @@ async function deleteUserFont(id) {
   }
   refreshFontPickers();
   scheduleSaveProject();
+}
+
+async function deleteUserFont(id) {
+  const font = userFonts.find((f) => f.id === id);
+  if (!font) return;
+  const ok = await showConfirm(
+    fontUsageCount(font.stack)
+      ? `Delete "${font.name}" from the Library? Text using it will switch back to the default font.`
+      : `Delete "${font.name}" from the Library?`,
+    { title: 'Delete font', confirmLabel: 'Delete' },
+  );
+  if (!ok) return;
+  try {
+    await storage.deleteAsset(id);
+  } catch (err) {
+    setStatus(`Could not delete font: ${err?.message || err}`);
+    return;
+  }
+  forgetUserFont(id);
   setStatus(`Deleted ${font.name}.`);
 }
 
@@ -711,102 +661,6 @@ function showPrompt(message, {
   });
 }
 
-function openDraftDb() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DRAFT_DB_NAME, DB_VERSION);
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve(req.result);
-    req.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains(DRAFT_STORE)) {
-        db.createObjectStore(DRAFT_STORE);
-      }
-      if (!db.objectStoreNames.contains(TEMPLATE_STORE)) {
-        db.createObjectStore(TEMPLATE_STORE);
-      }
-      if (!db.objectStoreNames.contains(USER_FONT_STORE)) {
-        db.createObjectStore(USER_FONT_STORE);
-      }
-    };
-  });
-}
-
-async function idbSetDraft(value) {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(DRAFT_STORE, 'readwrite');
-    tx.objectStore(DRAFT_STORE).put(value, STORAGE_KEY);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function idbGetDraft() {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(DRAFT_STORE, 'readonly');
-    const req = tx.objectStore(DRAFT_STORE).get(STORAGE_KEY);
-    req.onsuccess = () => { db.close(); resolve(req.result); };
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbRemoveDraft() {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(DRAFT_STORE, 'readwrite');
-    tx.objectStore(DRAFT_STORE).delete(STORAGE_KEY);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function idbListTemplateNames() {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATE_STORE, 'readonly');
-    const req = tx.objectStore(TEMPLATE_STORE).getAll();
-    req.onsuccess = () => {
-      db.close();
-      const items = (req.result || [])
-        .filter((t) => t?.name && t?.cards?.length)
-        .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
-      resolve(items);
-    };
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbGetTemplate(name) {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATE_STORE, 'readonly');
-    const req = tx.objectStore(TEMPLATE_STORE).get(name);
-    req.onsuccess = () => { db.close(); resolve(req.result); };
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbSetTemplate(name, value) {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATE_STORE, 'readwrite');
-    tx.objectStore(TEMPLATE_STORE).put(value, name);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function idbDeleteTemplate(name) {
-  const db = await openDraftDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATE_STORE, 'readwrite');
-    tx.objectStore(TEMPLATE_STORE).delete(name);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
 function normalizeTemplateName(name) {
   return String(name || '').trim().slice(0, 60);
 }
@@ -820,31 +674,41 @@ function slugifyTemplateName(name) {
 
 function isValidTemplateData(data) {
   return data?.kind === TEMPLATE_KIND
-    && data?.version === TEMPLATE_VERSION
+    && (data?.version === 1 || data?.version === TEMPLATE_VERSION)
     && Array.isArray(data.cards)
     && data.cards.length > 0
     && typeof data.name === 'string'
     && data.name.trim();
 }
 
+function savedMediaPresent(saved) {
+  return !!(saved?.assetId || saved?.dataUrl || saved?.src);
+}
+
 function describeTemplateLoad(data) {
+  const hasAudio = savedMediaPresent(data.audio);
+  const hasBackground = savedMediaPresent(data.background);
   const parts = ['cards and text style'];
-  if (data.audio?.dataUrl) parts.push('audio');
-  if (data.background?.dataUrl) parts.push('background');
+  if (hasAudio) parts.push('audio');
+  if (hasBackground) parts.push('background');
   const kept = [];
-  if (!data.audio?.dataUrl) kept.push('audio');
-  if (!data.background?.dataUrl) kept.push('background');
+  if (!hasAudio) kept.push('audio');
+  if (!hasBackground) kept.push('background');
   let msg = `Load template "${data.name}"?\n\nThis will replace ${parts.join(', ')}.`;
   if (kept.length) msg += `\n\nYour current ${kept.join(' and ')} will stay.`;
   return msg;
 }
 
-function clearAudio({ skipSave = false } = {}) {
-  if (audioObjectUrl) {
-    try { URL.revokeObjectURL(audioObjectUrl); } catch {}
-    audioObjectUrl = null;
+function revokeOwnedUrl(url) {
+  if (url?.startsWith('blob:')) {
+    try { URL.revokeObjectURL(url); } catch {}
   }
-  audioFile.value = '';
+}
+
+function clearAudio({ skipSave = false } = {}) {
+  revokeOwnedUrl(audioObjectUrl);
+  audioObjectUrl = null;
+  audioSource = null;
   try { audioPlayer.pause(); } catch {}
   audioPlayer.removeAttribute('src');
   audioPlayer.src = '';
@@ -854,31 +718,56 @@ function clearAudio({ skipSave = false } = {}) {
 }
 
 function clearBackground({ skipSave = false } = {}) {
-  if (bg.url && !bg.url.startsWith('data:')) {
-    try { URL.revokeObjectURL(bg.url); } catch {}
-  }
+  if (bg.ownedUrl) revokeOwnedUrl(bg.url);
   bg = { type: 'none', url: null, el: null };
-  if (bgFile) bgFile.value = '';
   syncBgVideoControls();
   syncBgUi();
   if (!isPreviewing) redrawIdle();
   if (!skipSave) scheduleSaveProject(true);
 }
 
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
+const blobToDataUrl = storage.blobToDataUrl;
 
 async function urlToDataUrl(url, maxBytes) {
   const res = await fetch(url);
   const blob = await res.blob();
   if (blob.size > maxBytes) return { dataUrl: null, tooLarge: true, size: blob.size };
   return { dataUrl: await blobToDataUrl(blob), tooLarge: false, size: blob.size };
+}
+
+function isStaticAppUrl(url) {
+  return !!url && !/^(blob|data):/.test(url) && !url.startsWith('/api/');
+}
+
+function currentYear() {
+  return new Date().getFullYear();
+}
+
+function getExportName() {
+  const title = (exportTitleEl?.value || '').trim() || 'Bump';
+  const y = Number.parseInt(exportYearEl?.value, 10);
+  const year = Number.isFinite(y) && y >= 1900 && y <= 9999 ? y : currentYear();
+  return { title, year };
+}
+
+// Mirrors the server's cleanTitle so the browser download matches the saved file name.
+function exportFileName({ title, year }) {
+  const clean = title
+    .replace(/\s*:\s*/g, ' - ')
+    .replace(/[/\\]+/g, ' ')
+    .replace(/[\u0000-\u001f<>"|?*]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 120) || 'Bump';
+  return `${clean} (${year}).mp4`;
+}
+
+function syncExportNameHint() {
+  if (!exportNameHint) return;
+  let msg = `Saves as "${exportFileName(getExportName())}" and lands in Library → Exports.`;
+  if (serverSettings?.outputFolder) msg += ` Also copied to ${serverSettings.outputFolder}.`;
+  exportNameHint.textContent = msg;
 }
 
 function getSettingsForStorage() {
@@ -893,6 +782,8 @@ function getSettingsForStorage() {
     bgDim: bgDimEl?.value,
     bgMute: !!bgMutePreviewEl?.checked,
     bgLoop: !!bgLoopEl?.checked,
+    exportTitle: exportTitleEl?.value || '',
+    exportYear: exportYearEl?.value || '',
   };
 }
 
@@ -917,6 +808,9 @@ function applyOutputSettingsFromStorage(s) {
   if (!s) return;
   if (resolutionSel && s.resolution) resolutionSel.value = s.resolution;
   if (fpsSel && s.fps) fpsSel.value = s.fps;
+  if (exportTitleEl) exportTitleEl.value = s.exportTitle || '';
+  if (exportYearEl) exportYearEl.value = s.exportYear || '';
+  syncExportNameHint();
 }
 
 function applySettingsFromStorage(s) {
@@ -927,9 +821,25 @@ function applySettingsFromStorage(s) {
   syncBgVideoControls();
 }
 
+// Media not in the Library (upload failed, or the bundled example) is stored inline as before.
+async function serializeLooseMedia(url, label, warnings) {
+  if (isStaticAppUrl(url)) return { src: url };
+  try {
+    const { dataUrl, tooLarge, size } = await urlToDataUrl(url, MAX_EMBED_BYTES);
+    if (dataUrl) return { dataUrl };
+    if (tooLarge) {
+      warnings.push(`${label} (${Math.round(size / 1024 / 1024)} MB) isn't in the Library and is too large to keep in the draft. Add it to the Library to keep it.`);
+    }
+  } catch {
+    warnings.push(`${label} could not be saved in the draft.`);
+  }
+  return null;
+}
+
 async function serializeProject() {
+  const warnings = [];
   const serializedCards = [];
-  for (const card of cards) {
+  for (const [i, card] of cards.entries()) {
     ensureCardDefaults(card);
     const entry = {
       text: card.text || '',
@@ -939,61 +849,50 @@ async function serializeProject() {
       fontSize: card.fontSize,
     };
     if (card.image?.el && card.image?.url) {
-      try {
-        const { dataUrl } = await urlToDataUrl(card.image.url, MAX_CARD_IMAGE_BYTES);
-        if (dataUrl) {
-          entry.image = {
-            name: card.image.name || 'image',
-            scale: getImageScalePct(card),
-            pos: { ...getImagePos(card) },
-            dataUrl,
-          };
-        }
-      } catch {}
+      const meta = {
+        name: card.image.name || 'image',
+        scale: getImageScalePct(card),
+        pos: { ...getImagePos(card) },
+      };
+      if (card.image.assetId) {
+        entry.image = { ...meta, assetId: card.image.assetId };
+      } else {
+        const loose = await serializeLooseMedia(card.image.url, `Card ${i + 1} image`, warnings);
+        if (loose) entry.image = { ...meta, ...loose };
+      }
     }
     serializedCards.push(entry);
   }
 
   let audio = null;
-  let draftWarnings = [];
   const audioSrc = getAudioPersistSrc();
   if (audioSrc) {
-    try {
-      if (audioSrc.startsWith('data:')) {
-        audio = { name: audioFileName?.textContent?.replace(/ \(restored\)$/, '') || 'audio', dataUrl: audioSrc };
-      } else {
-        const { dataUrl, tooLarge } = await urlToDataUrl(audioSrc, MAX_AUDIO_BYTES);
-        if (dataUrl) {
-          audio = { name: audioFileName?.textContent?.replace(/ \(restored\)$/, '') || 'audio', dataUrl };
-        } else if (tooLarge) {
-          draftWarnings.push('Audio is too large to save in draft (max 32 MB).');
-        }
-      }
-    } catch {}
+    const name = audioSource?.name || audioFileName?.textContent?.replace(/ \(restored\)$/, '') || 'audio';
+    if (audioSource?.assetId) {
+      audio = { name, assetId: audioSource.assetId, ext: audioSource.ext };
+    } else if (audioSrc.startsWith('data:')) {
+      audio = { name, dataUrl: audioSrc };
+    } else {
+      const loose = await serializeLooseMedia(audioSrc, 'Audio', warnings);
+      if (loose) audio = { name, ...loose };
+    }
   }
 
   let background = null;
   if (bg.type !== 'none' && bg.url) {
-    try {
-      const { dataUrl, tooLarge } = await urlToDataUrl(bg.url, MAX_BG_BYTES);
-      if (dataUrl) {
-        background = {
-          type: bg.type,
-          name: bgFileName?.textContent?.replace(/ \(restored\)$/, '') || 'background',
-          dataUrl,
-        };
-      } else if (tooLarge) {
-        draftWarnings.push('Background is too large to save in draft (max 32 MB).');
-      }
-    } catch {}
+    const name = bg.name || bgFileName?.textContent?.replace(/ \(restored\)$/, '') || 'background';
+    if (bg.assetId) {
+      background = { type: bg.type, name, assetId: bg.assetId };
+    } else {
+      const loose = await serializeLooseMedia(bg.url, 'Background', warnings);
+      if (loose) background = { type: bg.type, name, ...loose };
+    }
   }
 
-  if (draftWarnings.length) {
-    setStatus(draftWarnings[0]);
-  }
+  if (warnings.length) setStatus(warnings.join(' '));
 
   return {
-    version: 1,
+    version: DRAFT_VERSION,
     cards: serializedCards,
     settings: getSettingsForStorage(),
     selectedCardIndex,
@@ -1005,15 +904,15 @@ async function serializeProject() {
 
 async function saveProjectToStorage() {
   if (isRestoringProject || !cards.length) return;
+  let data;
   try {
-    const data = await serializeProject();
-    await idbSetDraft(data);
+    data = await serializeProject();
+    await storage.setDraft(data);
     try { localStorage.removeItem(STORAGE_KEY); } catch {}
   } catch (err) {
     console.warn('Could not save draft', err);
     try {
-      const data = await serializeProject();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data || await serializeProject()));
     } catch {}
   }
 }
@@ -1030,7 +929,7 @@ function scheduleSaveProject(immediate = false) {
 
 async function clearProjectStorage() {
   try { localStorage.removeItem(STORAGE_KEY); } catch {}
-  try { await idbRemoveDraft(); } catch {}
+  try { await storage.removeDraft(); } catch {}
 }
 
 function loadImageFromDataUrl(dataUrl) {
@@ -1042,39 +941,163 @@ function loadImageFromDataUrl(dataUrl) {
   });
 }
 
-function attachCardImageFromSaved(card, saved) {
-  if (!saved?.dataUrl) return;
-  loadImageFromDataUrl(saved.dataUrl).then((img) => {
+const EXT_BY_MIME = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg',
+  'image/avif': 'avif', 'image/bmp': 'bmp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+  'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav',
+  'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/flac': 'flac',
+  'audio/webm': 'weba', 'audio/opus': 'opus',
+};
+
+function fileNameWithExt(name, mime, fallback) {
+  const base = String(name || fallback).trim() || fallback;
+  if (/\.[a-z0-9]{2,5}$/i.test(base)) return base;
+  const ext = EXT_BY_MIME[String(mime || '').toLowerCase()];
+  return ext ? `${base}.${ext}` : base;
+}
+
+// Copies inline (legacy draft/template) media into the Library. Resolves the new asset or null.
+async function adoptIntoLibrary(url, name, fallbackName) {
+  try {
+    const blob = await (await fetch(url)).blob();
+    const fileName = fileNameWithExt(name, blob.type, fallbackName);
+    // Loading the same legacy template twice shouldn't fill the Library with copies.
+    const base = fileName.replace(/\.[a-z0-9]{1,5}$/i, '');
+    const existing = (await storage.listAssets()).find((a) => a.size === blob.size && a.name === base);
+    if (existing) return existing;
+    const file = new File([blob], fileName, { type: blob.type });
+    const { assets } = await storage.uploadAssets([file]);
+    return assets[0] || null;
+  } catch (err) {
+    console.warn('Could not move media into the Library', err);
+    return null;
+  }
+}
+
+let missingAssetNames = [];
+
+function noteMissingAsset(name) {
+  missingAssetNames.push(name || 'a file');
+  clearTimeout(noteMissingAsset.timer);
+  noteMissingAsset.timer = setTimeout(() => {
+    const names = [...new Set(missingAssetNames)];
+    missingAssetNames = [];
+    setStatus(`Missing from the Library: ${names.join(', ')}. It may have been deleted; add it again.`);
+  }, 50);
+}
+
+// Resolves { url, assetId } for saved media (Library ref, inline data, or app URL), or null.
+async function resolveSavedMedia(saved) {
+  if (saved?.assetId) {
+    const url = await storage.resolveAssetUrl(saved.assetId).catch(() => null);
+    if (url) return { url, assetId: saved.assetId };
+  }
+  if (saved?.dataUrl) return { url: saved.dataUrl, assetId: null, inline: true };
+  if (saved?.src) return { url: saved.src, assetId: null };
+  if (saved?.assetId) noteMissingAsset(saved.name);
+  return null;
+}
+
+function attachCardImageSource(card, { url, name, assetId = null, ownedUrl = false }, { scale = 65, pos } = {}) {
+  return loadImageFromDataUrl(url).then((img) => {
+    if (!cards.includes(card)) return false;
+    if (card.image?.ownedUrl && card.image.url !== url) revokeOwnedUrl(card.image.url);
     card.image = {
-      url: saved.dataUrl,
+      url,
       el: img,
-      name: saved.name || 'image',
-      scale: saved.scale ?? 65,
-      pos: { ...(saved.pos || { preset: 'center', x: 0.5, y: 0.5 }) },
+      name: name || 'image',
+      assetId,
+      ownedUrl,
+      scale,
+      pos: { ...(pos || { preset: 'center', x: 0.5, y: 0.5 }) },
     };
     renderCardsUI();
     scheduleSaveProject();
     if (!isPreviewing) redrawIdle();
-  }).catch(() => {});
+    return true;
+  }).catch(() => {
+    if (ownedUrl) revokeOwnedUrl(url);
+    setStatus(`Could not load image ${name || ''}.`.replace(' .', '.'));
+    return false;
+  });
 }
 
-function attachBackgroundFromSaved(saved) {
-  if (!saved?.dataUrl) return;
-  if (saved.type === 'image') {
-    loadImageFromDataUrl(saved.dataUrl).then((img) => {
-      bg = { type: 'image', url: saved.dataUrl, el: img };
-      syncBgVideoControls();
-      syncBgUi(saved.name, { restored: true });
-      refreshCanvasFromSettings();
-    }).catch(() => {});
-    return;
+async function restoreCardImage(card, saved) {
+  const media = await resolveSavedMedia(saved);
+  if (!media) return;
+  const ok = await attachCardImageSource(card, { url: media.url, name: saved.name, assetId: media.assetId }, {
+    scale: saved.scale ?? 65,
+    pos: saved.pos,
+  });
+  if (!ok || !media.inline) return;
+  const asset = await adoptIntoLibrary(saved.dataUrl, saved.name, 'image');
+  if (asset && card.image?.url === saved.dataUrl) {
+    card.image.assetId = asset.id;
+    scheduleSaveProject();
   }
-  if (saved.type === 'video') {
+}
+
+function attachAudioSource({ url, name, assetId = null, ext = '', ownedUrl = false }, { restored = false } = {}) {
+  revokeOwnedUrl(audioObjectUrl);
+  audioObjectUrl = ownedUrl ? url : null;
+  audioSource = { assetId, name: name || 'audio', ext };
+  audioPlayer.src = url;
+  audioPlayer.load();
+  syncAudioUi(name, { restored });
+  scheduleSaveProject(true);
+}
+
+async function restoreAudio(saved) {
+  const media = await resolveSavedMedia(saved);
+  if (!media) return;
+  attachAudioSource({ url: media.url, name: saved.name, assetId: media.assetId, ext: saved.ext }, { restored: true });
+  if (!media.inline) return;
+  const asset = await adoptIntoLibrary(saved.dataUrl, saved.name, 'audio');
+  if (asset && audioPlayer.getAttribute('src') === saved.dataUrl) {
+    audioSource = { assetId: asset.id, name: saved.name || asset.name, ext: asset.ext };
+    scheduleSaveProject();
+  }
+}
+
+function attachBackgroundSource({ url, name, type, assetId = null, ownedUrl = false }, { restored = false } = {}) {
+  return new Promise((resolve) => {
+    const meta = { assetId, name: name || 'background', ownedUrl };
+    if (type === 'image') {
+      const img = new Image();
+      img.onload = () => {
+        if (bg.ownedUrl && bg.url !== url) revokeOwnedUrl(bg.url);
+        bg = { type: 'image', url, el: img, ...meta };
+        syncBgVideoControls();
+        syncBgUi(name, { restored });
+        refreshCanvasFromSettings();
+        scheduleSaveProject(true);
+        resolve(true);
+      };
+      img.onerror = () => {
+        setStatus('Could not load background image.');
+        resolve(false);
+      };
+      img.src = url;
+      return;
+    }
+    if (bg.ownedUrl && bg.url !== url) revokeOwnedUrl(bg.url);
     const vid = document.createElement('video');
-    vid.src = saved.dataUrl;
+    vid.src = url;
     vid.playsInline = true;
     vid.preload = 'auto';
-    attachBackgroundVideo(vid, saved.dataUrl, saved.name, { restored: true });
+    attachBackgroundVideo(vid, url, name, { restored, meta, onDone: resolve });
+  });
+}
+
+async function restoreBackground(saved) {
+  const media = await resolveSavedMedia(saved);
+  if (!media) return;
+  const ok = await attachBackgroundSource({ url: media.url, name: saved.name, type: saved.type, assetId: media.assetId }, { restored: true });
+  if (!ok || !media.inline) return;
+  const asset = await adoptIntoLibrary(saved.dataUrl, saved.name, 'background');
+  if (asset && bg.url === saved.dataUrl) {
+    bg.assetId = asset.id;
+    scheduleSaveProject();
   }
 }
 
@@ -1082,8 +1105,8 @@ async function applyProjectData(data, { mode = 'draft' } = {}) {
   if (!data?.cards?.length) return false;
 
   const isTemplate = mode === 'template';
-  const hasAudio = !!data.audio?.dataUrl;
-  const hasBackground = !!data.background?.dataUrl;
+  const hasAudio = savedMediaPresent(data.audio);
+  const hasBackground = savedMediaPresent(data.background);
   const applyAudio = isTemplate ? hasAudio : true;
   const applyBackground = isTemplate ? hasBackground : true;
   const applyBgSettings = isTemplate ? hasBackground : true;
@@ -1113,13 +1136,13 @@ async function applyProjectData(data, { mode = 'draft' } = {}) {
     lastSelectedCardIndex = last >= 0 && last < cards.length ? last : (selectedCardIndex ?? 0);
 
     data.cards.forEach((c, i) => {
-      if (c.image) attachCardImageFromSaved(cards[i], c.image);
+      if (savedMediaPresent(c.image)) restoreCardImage(cards[i], c.image);
     });
 
     if (applyBackground) {
-      if (data.background) {
+      if (hasBackground) {
         if (bg.type !== 'none') clearBackground({ skipSave: true });
-        attachBackgroundFromSaved(data.background);
+        restoreBackground(data.background);
       } else if (!isTemplate) {
         clearBackground({ skipSave: true });
       }
@@ -1128,14 +1151,8 @@ async function applyProjectData(data, { mode = 'draft' } = {}) {
     }
 
     if (applyAudio) {
-      if (data.audio?.dataUrl) {
-        clearAudio({ skipSave: true });
-        audioPlayer.src = data.audio.dataUrl;
-        audioPlayer.load();
-        syncAudioUi(data.audio.name, { restored: true });
-      } else if (!isTemplate) {
-        clearAudio({ skipSave: true });
-      }
+      clearAudio({ skipSave: true });
+      if (hasAudio) restoreAudio(data.audio);
     }
 
     renderCardsUI();
@@ -1153,14 +1170,14 @@ async function applyProjectData(data, { mode = 'draft' } = {}) {
 
 async function loadProjectFromStorage() {
   let data = null;
-  try { data = await idbGetDraft(); } catch {}
+  try { data = await storage.getDraft(); } catch {}
   if (!data) {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       try {
         data = JSON.parse(raw);
         if (data?.cards?.length) {
-          await idbSetDraft(data);
+          await storage.setDraft(data);
           localStorage.removeItem(STORAGE_KEY);
         }
       } catch {}
@@ -1668,16 +1685,6 @@ function computeActiveCard(t) {
     acc += d;
   }
   return null;
-}
-
-function isImageFile(file) {
-  if (file.type?.startsWith('image/')) return true;
-  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(file.name || '');
-}
-
-function isVideoFile(file) {
-  if (file.type?.startsWith('video/')) return true;
-  return /\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name || '');
 }
 
 function refreshCanvasFromSettings() {
@@ -2301,7 +2308,7 @@ btnPreview.addEventListener('click', () => {
   }
 
   if (audioPlayer.src) {
-    try { audioPlayer.currentTime = 0; audioPlayer.play(); } catch {}
+    try { audioPlayer.currentTime = 0; audioPlayer.play()?.catch(() => {}); } catch {}
   }
 
   setProgress(0);
@@ -2311,25 +2318,57 @@ btnPreview.addEventListener('click', () => {
 
 btnStop.addEventListener('click', stopPreview);
 
-btnBrowseAudio?.addEventListener('click', () => audioFile?.click());
+const KIND_NOUN = { image: 'image', video: 'video', audio: 'audio file', font: 'font' };
 
-audioFile.addEventListener('change', async (e) => {
-  const file = e.target.files?.[0];
-  if (!file) { clearAudio(); return; }
-  if (audioObjectUrl) {
-    try { URL.revokeObjectURL(audioObjectUrl); } catch {}
+// Asks "Upload from computer / Choose from library" and resolves the media to attach:
+// { url, name, kind, assetId, ext, ownedUrl } or null. Computer uploads go into the Library first;
+// if that fails the file is used from memory for this session.
+async function acquireMedia(anchor, { kinds, title }) {
+  const choice = await libraryUi.chooseMedia(anchor, { kinds, title });
+  if (!choice) return null;
+  if (choice.asset) {
+    const a = choice.asset;
+    return { url: a.url, name: a.name, kind: a.kind, assetId: a.id, ext: a.ext, ownedUrl: false };
   }
-  audioObjectUrl = URL.createObjectURL(file);
-  audioPlayer.src = audioObjectUrl;
-  audioPlayer.load();
-  syncAudioUi(file.name);
-  scheduleSaveProject(true);
+  const file = choice.files[0];
+  const kind = storage.guessKindFromFile(file);
+  if (!kinds.includes(kind)) {
+    setStatus(`${file.name} isn't ${kinds.length > 1 ? 'a supported' : `a ${KIND_NOUN[kinds[0]]}`} file.`);
+    return null;
+  }
+  setStatus(`Adding ${file.name} to the Library…`);
+  let reason = '';
+  try {
+    const { assets, errors } = await storage.uploadAssets([file]);
+    const a = assets[0];
+    if (a) {
+      setStatus(`Added ${file.name} to the Library.`);
+      if (currentView === 'library') libraryUi.renderMedia();
+      return { url: a.url, name: a.name, kind: a.kind, assetId: a.id, ext: a.ext, ownedUrl: false };
+    }
+    reason = errors.length ? describeUploadErrors(errors) : 'unknown error';
+  } catch (err) {
+    reason = err?.message || String(err);
+  }
+  setStatus(`Couldn't save ${file.name} to the Library (${reason}). Using it for this session only.`);
+  const ext = (file.name.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+  return { url: URL.createObjectURL(file), name: file.name, kind, assetId: null, ext, ownedUrl: true };
+}
+
+btnBrowseAudio?.addEventListener('click', async () => {
+  const media = await acquireMedia(btnBrowseAudio, { kinds: ['audio'], title: 'Choose audio' });
+  if (media) attachAudioSource(media);
 });
 
-btnClearAudio?.addEventListener('click', clearAudio);
-btnClearBg?.addEventListener('click', clearBackground);
+btnClearAudio?.addEventListener('click', () => clearAudio());
+btnClearBg?.addEventListener('click', () => clearBackground());
 
-btnBrowseBg?.addEventListener('click', () => bgFile?.click());
+btnBrowseBg?.addEventListener('click', async () => {
+  const media = await acquireMedia(btnBrowseBg, { kinds: ['image', 'video'], title: 'Choose a background' });
+  if (!media) return;
+  const ok = await attachBackgroundSource({ ...media, type: media.kind });
+  if (!ok && media.ownedUrl) revokeOwnedUrl(media.url);
+});
 
 // Background upload
 function syncBgVideoControls() {
@@ -2346,69 +2385,30 @@ function syncBgVideoControls() {
   pauseBgVideoForIdle();
 }
 
-function attachBackgroundVideo(vid, url, displayName, { restored = false } = {}) {
+function attachBackgroundVideo(vid, url, displayName, { restored = false, meta = {}, onDone } = {}) {
   let ready = false;
   const onReady = () => {
     if (ready) return;
     ready = true;
-    bg = { type: 'video', url, el: vid };
+    bg = { type: 'video', url, el: vid, ...meta };
     syncBgVideoControls();
     try { vid.currentTime = 0; } catch {}
     try { vid.pause(); } catch {}
     syncBgUi(displayName, { restored });
     refreshCanvasFromSettings();
     scheduleSaveProject(true);
+    onDone?.(true);
   };
 
   vid.addEventListener('loadedmetadata', onReady);
   vid.addEventListener('loadeddata', onReady);
   vid.addEventListener('error', () => {
-    setStatus('Could not load background video.');
-    bg = { type: 'none', url: null, el: null };
-    syncBgVideoControls();
+    if (ready) return;
+    setStatus('Could not load background video. Try MP4 or WebM.');
+    onDone?.(false);
   });
   vid.load();
 }
-
-bgFile?.addEventListener('change', async (e) => {
-  const file = e.target.files?.[0];
-  if (!file) {
-    clearBackground();
-    return;
-  }
-
-  if (bg.url) URL.revokeObjectURL(bg.url);
-  const url = URL.createObjectURL(file);
-
-  if (isImageFile(file)) {
-    const img = new Image();
-    img.onload = () => {
-      bg = { type: 'image', url, el: img };
-      syncBgVideoControls();
-      syncBgUi(file.name);
-      refreshCanvasFromSettings();
-      scheduleSaveProject(true);
-    };
-    img.onerror = () => setStatus('Could not load background image.');
-    img.src = url;
-    return;
-  }
-
-  if (isVideoFile(file)) {
-    const vid = document.createElement('video');
-    vid.src = url;
-    vid.playsInline = true;
-    vid.preload = 'auto';
-    attachBackgroundVideo(vid, url, file.name);
-    return;
-  }
-
-  setStatus('Unsupported background file. Try MP4, WebM, MOV, PNG, or JPG.');
-
-  bg = { type: 'none', url: null, el: null };
-  syncBgVideoControls();
-  syncBgUi();
-});
 
 bgLoopEl?.addEventListener('change', () => {
   syncBgVideoControls();
@@ -2452,10 +2452,10 @@ function updateActionButtons() {
 }
 
 function revokeCardImage(card) {
-  if (card?.image?.url) {
-    try { URL.revokeObjectURL(card.image.url); } catch {}
+  if (card?.image?.ownedUrl && !cards.some((c) => c !== card && c.image?.url === card.image.url)) {
+    revokeOwnedUrl(card.image.url);
   }
-  card.image = null;
+  if (card) card.image = null;
 }
 
 function cloneCard(card) {
@@ -2475,6 +2475,8 @@ function cloneCard(card) {
       url: card.image.url,
       el: card.image.el,
       name: card.image.name || 'image',
+      assetId: card.image.assetId || null,
+      ownedUrl: !!card.image.ownedUrl,
       scale: getImageScalePct(card),
       pos: { ...getImagePos(card) },
     };
@@ -2482,52 +2484,9 @@ function cloneCard(card) {
   return copy;
 }
 
-function setCardImage(card, file) {
-  revokeCardImage(card);
-  if (!file) return;
-
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    card.image = {
-      url,
-      el: img,
-      name: file.name,
-      scale: 65,
-      pos: { preset: 'center', x: 0.5, y: 0.5 },
-    };
-    renderCardsUI();
-    scheduleSaveProject();
-    if (!isPreviewing) redrawIdle();
-  };
-  img.onerror = () => {
-    URL.revokeObjectURL(url);
-    card.image = null;
-    renderCardsUI();
-  };
-  img.src = url;
-}
-
 function setCardImageFromUrl(card, src, name, { scale = 58, pos = { preset: 'center', x: 0.5, y: 0.42 } } = {}) {
   revokeCardImage(card);
-  const img = new Image();
-  img.onload = () => {
-    card.image = {
-      url: src,
-      el: img,
-      name: name || 'image',
-      scale,
-      pos: { ...pos },
-    };
-    renderCardsUI();
-    scheduleSaveProject();
-    if (!isPreviewing) redrawIdle();
-  };
-  img.onerror = () => {
-    card.image = null;
-    renderCardsUI();
-  };
-  img.src = src;
+  return attachCardImageSource(card, { url: src, name }, { scale, pos });
 }
 
 function redrawIdle() {
@@ -2754,14 +2713,13 @@ function renderCardsUI() {
           <input data-field="font-size" type="number" min="12" max="200" placeholder="Default" />
         </label>
       </div>
-      <div class="hint cardFontHint">Leave font on Default to use Text style. Upload your own fonts under Text style.</div>
+      <div class="hint cardFontHint">Leave font on Default to use Text style. Add your own fonts under Text style or in the Library.</div>
       </div>
 
       <div class="cardBodyCol">
       <div class="cardImageRow">
         <div class="cardImageControls">
-          <input data-field="image" type="file" accept="image/*" />
-          <button type="button" class="btn small secondary" data-act="browse">Add image</button>
+          <button type="button" class="btn small secondary" data-act="browse" aria-haspopup="menu">Add image</button>
           <button type="button" class="btn small secondary" data-act="clear-image" style="display:none;">Clear</button>
         </div>
         <span class="cardImageName" data-field="image-name">No image</span>
@@ -2795,7 +2753,6 @@ function renderCardsUI() {
     const imageScale = wrap.querySelector('input[data-field="image-scale"]');
     const imageScaleVal = wrap.querySelector('[data-field="image-scale-val"]');
     const imageControls = wrap.querySelector('[data-field="image-controls"]');
-    const imageInput = wrap.querySelector('input[data-field="image"]');
     const imageName = wrap.querySelector('[data-field="image-name"]');
     const imagePreview = wrap.querySelector('[data-field="image-preview"]');
     const errorEl = wrap.querySelector('[data-field="error"]');
@@ -2833,7 +2790,6 @@ function renderCardsUI() {
         imagePreview.removeAttribute('src');
         imagePreview.style.display = 'none';
         clearImageBtn.style.display = 'none';
-        imageInput.value = '';
         imageControls.style.display = 'none';
       }
     };
@@ -2919,16 +2875,21 @@ function renderCardsUI() {
       applySuggestedDuration();
     });
 
-    browseBtn.addEventListener('click', (e) => {
+    browseBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      imageInput.click();
-    });
-
-    imageInput.addEventListener('change', () => {
-      const file = imageInput.files?.[0];
-      if (!file) return;
-      setCardImage(cards[idx], file);
-      syncDurationSuggest();
+      const card = cards[idx];
+      const media = await acquireMedia(browseBtn, { kinds: ['image'], title: 'Choose an image' });
+      if (!media) return;
+      if (!cards.includes(card)) {
+        if (media.ownedUrl) revokeOwnedUrl(media.url);
+        return;
+      }
+      const prev = card.image;
+      const ok = await attachCardImageSource(card, media, {
+        scale: prev?.scale ?? 65,
+        pos: prev?.pos || { preset: 'center', x: 0.5, y: 0.5 },
+      });
+      if (ok && prev?.ownedUrl && prev.url !== media.url) revokeOwnedUrl(prev.url);
     });
 
     clearImageBtn.addEventListener('click', (e) => {
@@ -3076,13 +3037,15 @@ function loadExampleCards() {
 
 async function buildTemplateRecord(name) {
   const project = await serializeProject();
+  const settings = { ...project.settings };
+  delete settings.exportTitle;
+  delete settings.exportYear;
   return {
     kind: TEMPLATE_KIND,
     version: TEMPLATE_VERSION,
     name: normalizeTemplateName(name),
-    savedAt: new Date().toISOString(),
     cards: project.cards,
-    settings: project.settings,
+    settings,
     audio: project.audio,
     background: project.background,
     selectedCardIndex: project.selectedCardIndex,
@@ -3090,11 +3053,72 @@ async function buildTemplateRecord(name) {
   };
 }
 
-async function refreshTemplatesUi(preferredName) {
+// Moves inline media (dataUrl) in a template record into the Library and swaps in assetIds.
+async function internalizeTemplateMedia(record) {
+  const out = structuredClone(record);
+  const failed = [];
+  const adopt = async (saved, fallback) => {
+    if (!saved?.dataUrl || saved.assetId) return;
+    const asset = await adoptIntoLibrary(saved.dataUrl, saved.name, fallback);
+    if (asset) {
+      saved.assetId = asset.id;
+      if (asset.kind === 'audio') saved.ext = asset.ext;
+      delete saved.dataUrl;
+    } else {
+      failed.push(saved.name || fallback);
+    }
+  };
+  for (const c of out.cards || []) await adopt(c.image, 'image');
+  await adopt(out.audio, 'audio');
+  await adopt(out.background, 'background');
+  out.kind = TEMPLATE_KIND;
+  out.version = TEMPLATE_VERSION;
+  delete out.id;
+  delete out.savedAt;
+  return { record: out, failed };
+}
+
+function templateAssetIds(record) {
+  const ids = new Set();
+  for (const c of record.cards || []) if (c.image?.assetId) ids.add(c.image.assetId);
+  if (record.audio?.assetId) ids.add(record.audio.assetId);
+  if (record.background?.assetId) ids.add(record.background.assetId);
+  const stacks = [record.settings?.fontFamily, ...(record.cards || []).map((c) => c.fontFamily)];
+  for (const stack of stacks) {
+    for (const m of String(stack || '').matchAll(USER_FONT_ID_RE)) ids.add(m[1]);
+  }
+  return [...ids];
+}
+
+function remapTemplateAssets(record, idMap) {
+  const swap = (saved) => {
+    if (saved?.assetId && idMap[saved.assetId]) saved.assetId = idMap[saved.assetId];
+  };
+  const swapStack = (stack) => (typeof stack === 'string'
+    ? stack.replace(USER_FONT_ID_RE, (all, id) => (idMap[id] ? `"${USER_FONT_FAMILY_PREFIX}${idMap[id]}"` : all))
+    : stack);
+  for (const c of record.cards || []) {
+    swap(c.image);
+    c.fontFamily = swapStack(c.fontFamily);
+  }
+  swap(record.audio);
+  swap(record.background);
+  if (record.settings) record.settings.fontFamily = swapStack(record.settings.fontFamily);
+  return record;
+}
+
+function templateBits(t) {
+  const bits = ['cards'];
+  if (t.hasAudio ?? savedMediaPresent(t.audio)) bits.push('audio');
+  if (t.hasBackground ?? savedMediaPresent(t.background)) bits.push('background');
+  return bits;
+}
+
+async function refreshTemplatesUi(preferredId) {
   if (!templateSelect) return;
   let templates = [];
-  try { templates = await idbListTemplateNames(); } catch {}
-  const prev = preferredName || templateSelect.value;
+  try { templates = await storage.listTemplates(); } catch {}
+  const prev = preferredId || templateSelect.value;
   templateSelect.innerHTML = '';
   updateTemplatesToggleLabel(templates.length);
 
@@ -3112,19 +3136,21 @@ async function refreshTemplatesUi(preferredName) {
   templateSelect.disabled = false;
   for (const t of templates) {
     const opt = document.createElement('option');
-    opt.value = t.name;
-    const bits = ['cards'];
-    if (t.audio?.dataUrl) bits.push('audio');
-    if (t.background?.dataUrl) bits.push('background');
-    opt.textContent = `${t.name} (${bits.join(', ')})`;
+    opt.value = t.id;
+    opt.textContent = `${t.name} (${templateBits(t).join(', ')})`;
     templateSelect.appendChild(opt);
   }
-  const match = templates.find((t) => t.name === prev);
-  templateSelect.value = match ? match.name : templates[0].name;
+  const match = templates.find((t) => t.id === prev);
+  templateSelect.value = match ? match.id : templates[0].id;
   const hasSel = !!templateSelect.value;
   if (btnLoadTemplate) btnLoadTemplate.disabled = !hasSel;
   if (btnDeleteTemplate) btnDeleteTemplate.disabled = !hasSel;
   if (btnExportTemplate) btnExportTemplate.disabled = !hasSel;
+}
+
+async function templatesChanged(preferredId) {
+  await refreshTemplatesUi(preferredId);
+  if (currentView === 'library') await libraryUi.renderTemplates();
 }
 
 function updateTemplatesToggleLabel(count) {
@@ -3156,6 +3182,31 @@ btnTemplates?.addEventListener('click', () => {
   setTemplatesPanelOpen(!isTemplatesPanelOpen());
 });
 
+// Saves under `name`, asking before replacing an existing template. Resolves the summary or null.
+async function storeTemplate(record, { confirmReplace = true } = {}) {
+  const { record: clean, failed } = await internalizeTemplateMedia(record);
+  if (failed.length) {
+    setStatus(`Couldn't add ${failed.join(', ')} to the Library; ${failed.length === 1 ? 'it was' : 'they were'} left out of the template.`);
+    for (const c of clean.cards) if (c.image?.dataUrl) delete c.image;
+    if (clean.audio?.dataUrl) clean.audio = null;
+    if (clean.background?.dataUrl) clean.background = null;
+  }
+  try {
+    return await storage.createTemplate(clean);
+  } catch (err) {
+    if (err.status !== 409) throw err;
+  }
+  const existing = await storage.findTemplateByName(clean.name);
+  if (confirmReplace) {
+    const ok = await showConfirm(
+      `Replace the saved template "${clean.name}"?`,
+      { title: 'Overwrite template?', confirmLabel: 'Replace' },
+    );
+    if (!ok) return null;
+  }
+  return storage.updateTemplate(existing.id, clean);
+}
+
 async function saveCurrentAsTemplate(name) {
   const normalized = normalizeTemplateName(name);
   if (!normalized) {
@@ -3166,28 +3217,22 @@ async function saveCurrentAsTemplate(name) {
     setStatus('Add at least one card before saving a template.');
     return false;
   }
-  const existing = await idbGetTemplate(normalized).catch(() => null);
-  if (existing) {
-    const ok = await showConfirm(
-      `Replace the saved template "${normalized}"?`,
-      { title: 'Overwrite template?', confirmLabel: 'Replace' }
-    );
-    if (!ok) return false;
+  try {
+    const saved = await storeTemplate(await buildTemplateRecord(normalized));
+    if (!saved) return false;
+    await templatesChanged(saved.id);
+    setStatus(`Template "${saved.name}" saved (${templateBits(saved).join(', ')}).`);
+    return true;
+  } catch (err) {
+    setStatus(`Could not save template: ${err?.message || err}`);
+    return false;
   }
-  const record = await buildTemplateRecord(normalized);
-  await idbSetTemplate(normalized, record);
-  await refreshTemplatesUi(normalized);
-  const bits = ['cards'];
-  if (record.audio?.dataUrl) bits.push('audio');
-  if (record.background?.dataUrl) bits.push('background');
-  setStatus(`Template "${normalized}" saved (${bits.join(', ')}).`);
-  return true;
 }
 
-async function loadSelectedTemplate() {
-  const name = templateSelect?.value;
-  if (!name) return;
-  const data = await idbGetTemplate(name);
+async function loadTemplateById(id) {
+  if (!id) return;
+  let data = null;
+  try { data = await storage.getTemplate(id); } catch {}
   if (!data?.cards?.length) {
     setStatus('Template not found or empty.');
     return;
@@ -3195,16 +3240,18 @@ async function loadSelectedTemplate() {
   if (projectHasContent()) {
     const ok = await showConfirm(
       describeTemplateLoad(data),
-      { title: 'Load template?', confirmLabel: 'Load template' }
+      { title: 'Load template?', confirmLabel: 'Load template' },
     );
     if (!ok) return;
   }
+  setView('bumps');
   if (isShowingExportResult()) returnToEditor();
   const ok = await applyProjectData(data, { mode: 'template' });
   if (!ok) {
     setStatus('Could not load template.');
     return;
   }
+  if (templateSelect) templateSelect.value = id;
   scheduleSaveProject(true);
   setStatus(`Loaded template "${data.name}". Edit the cards and export when ready.`);
 }
@@ -3218,7 +3265,7 @@ btnSaveTemplate?.addEventListener('click', async () => {
   await saveCurrentAsTemplate(name);
 });
 
-btnLoadTemplate?.addEventListener('click', () => { loadSelectedTemplate(); });
+btnLoadTemplate?.addEventListener('click', () => { loadTemplateById(templateSelect?.value); });
 
 templateSelect?.addEventListener('change', () => {
   const hasSel = !!templateSelect.value;
@@ -3228,74 +3275,223 @@ templateSelect?.addEventListener('change', () => {
 });
 
 btnDeleteTemplate?.addEventListener('click', async () => {
-  const name = templateSelect?.value;
-  if (!name) return;
+  const id = templateSelect?.value;
+  if (!id) return;
+  const name = templateSelect.selectedOptions[0]?.textContent?.replace(/ \([^)]*\)$/, '') || id;
   const ok = await showConfirm(
-    `Delete template "${name}" from this browser?\n\nThis cannot be undone.`,
+    `Delete template "${name}"?\n\nLibrary files it uses are kept. This cannot be undone.`,
     { title: 'Delete template?', confirmLabel: 'Delete' }
   );
   if (!ok) return;
-  await idbDeleteTemplate(name);
-  await refreshTemplatesUi();
+  try {
+    await storage.deleteTemplate(id);
+  } catch (err) {
+    setStatus(`Could not delete template: ${err?.message || err}`);
+    return;
+  }
+  await templatesChanged();
   setStatus(`Deleted template "${name}".`);
 });
 
-btnExportTemplate?.addEventListener('click', async () => {
-  const name = templateSelect?.value;
-  if (!name) return;
-  const data = await idbGetTemplate(name);
-  if (!data) {
-    setStatus('Template not found.');
-    return;
-  }
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+function downloadBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${slugifyTemplateName(name)}.ahoy.json`;
+  a.download = fileName;
+  a.hidden = true;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
-  setStatus(`Exported template "${name}".`);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// One file with the template and every Library file it uses (base64), so it can move between installs.
+async function exportTemplateBundle(id) {
+  let template = null;
+  try { template = await storage.getTemplate(id); } catch {}
+  if (!template) {
+    toast('Template not found.', { error: true });
+    return;
+  }
+  const say = (msg, opts) => (currentView === 'bumps' ? setStatus(msg) : toast(msg, opts));
+  say(`Packing template "${template.name}"…`);
+  const record = structuredClone(template);
+  delete record.id;
+  const ids = templateAssetIds(record);
+  const library = ids.length ? await storage.listAssets().catch(() => []) : [];
+  const assets = [];
+  const missing = [];
+  for (const assetId of ids) {
+    const meta = library.find((a) => a.id === assetId);
+    if (!meta) { missing.push(assetId); continue; }
+    try {
+      const blob = await storage.getAssetBlob(assetId);
+      const dataUrl = await blobToDataUrl(blob);
+      assets.push({
+        id: meta.id,
+        kind: meta.kind,
+        name: meta.name,
+        ext: meta.ext,
+        mime: meta.mime,
+        size: meta.size,
+        data: dataUrl.slice(dataUrl.indexOf(',') + 1),
+      });
+    } catch {
+      missing.push(meta.name);
+    }
+  }
+  const bundle = {
+    kind: TEMPLATE_BUNDLE_KIND,
+    version: TEMPLATE_VERSION,
+    exportedAt: new Date().toISOString(),
+    template: record,
+    assets,
+  };
+  downloadBlob(new Blob([JSON.stringify(bundle)], { type: 'application/json' }), `${slugifyTemplateName(record.name)}.ahoy.json`);
+  const files = assets.length ? ` with ${assets.length} file${assets.length === 1 ? '' : 's'}` : '';
+  say(missing.length
+    ? `Exported "${record.name}"${files}. ${missing.length} file${missing.length === 1 ? ' was' : 's were'} missing from the Library and left out.`
+    : `Exported template "${record.name}"${files}.`, { error: missing.length > 0 });
+}
+
+function base64ToBlob(b64, type) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: type || 'application/octet-stream' });
+}
+
+// Uploads a bundle's files (reusing ones already in the Library) and returns the template with ids remapped.
+async function unpackTemplateBundle(bundle) {
+  const record = structuredClone(bundle.template);
+  const library = await storage.listAssets().catch(() => []);
+  const idMap = {};
+  const failed = [];
+  for (const a of bundle.assets || []) {
+    const existing = library.find((x) => x.id === a.id && x.size === a.size);
+    if (existing) { idMap[a.id] = existing.id; continue; }
+    try {
+      const file = new File([base64ToBlob(a.data, a.mime)], `${a.name}.${a.ext}`, { type: a.mime || '' });
+      const { assets } = await storage.uploadAssets([file]);
+      if (assets[0]) idMap[a.id] = assets[0].id;
+      else failed.push(a.name);
+    } catch {
+      failed.push(a.name);
+    }
+  }
+  return { record: remapTemplateAssets(record, idMap), failed };
+}
+
+async function importTemplateFile(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    return { error: 'Could not read template file.' };
+  }
+  let record = data;
+  let failed = [];
+  if (data?.kind === TEMPLATE_BUNDLE_KIND && data.template) {
+    if (!isValidTemplateData(data.template)) return { error: 'Not a valid [ahoy] template file.' };
+    ({ record, failed } = await unpackTemplateBundle(data));
+  } else if (!isValidTemplateData(data)) {
+    return { error: 'Not a valid [ahoy] template file.' };
+  }
+  record = { ...record, name: normalizeTemplateName(record.name) };
+  const saved = await storeTemplate(record);
+  if (!saved) return { cancelled: true };
+  return { saved, failed };
+}
+
+function openTemplateImport() {
+  templateImportFile?.click();
+}
+
+btnExportTemplate?.addEventListener('click', () => {
+  const id = templateSelect?.value;
+  if (id) exportTemplateBundle(id);
 });
 
-btnImportTemplate?.addEventListener('click', () => {
-  templateImportFile?.click();
-});
+btnImportTemplate?.addEventListener('click', openTemplateImport);
 
 templateImportFile?.addEventListener('change', async () => {
   const file = templateImportFile.files?.[0];
   templateImportFile.value = '';
   if (!file) return;
+  const say = (msg, opts) => (currentView === 'bumps' ? setStatus(msg) : toast(msg, opts));
+  say(`Importing ${file.name}…`);
   try {
-    const text = await file.text();
-    const data = JSON.parse(text);
-    if (!isValidTemplateData(data)) {
-      setStatus('Not a valid [ahoy] template file.');
-      return;
-    }
-    const name = normalizeTemplateName(data.name);
-    const existing = await idbGetTemplate(name).catch(() => null);
-    if (existing) {
-      const ok = await showConfirm(
-        `A template named "${name}" already exists.\n\nReplace it with the imported file?`,
-        { title: 'Overwrite template?', confirmLabel: 'Replace' }
-      );
-      if (!ok) return;
-    }
-    const record = {
-      ...data,
-      name,
-      kind: TEMPLATE_KIND,
-      version: TEMPLATE_VERSION,
-      savedAt: data.savedAt || new Date().toISOString(),
-    };
-    await idbSetTemplate(name, record);
-    await refreshTemplatesUi(name);
-    setStatus(`Imported template "${name}".`);
-  } catch {
-    setStatus('Could not read template file.');
+    const { saved, failed, error, cancelled } = await importTemplateFile(file);
+    if (error) { say(error, { error: true }); return; }
+    if (cancelled) { say('Import cancelled.'); return; }
+    await loadUserFonts();
+    refreshFontPickers();
+    await templatesChanged(saved.id);
+    if (currentView === 'library') libraryUi.renderMedia();
+    say(failed.length
+      ? `Imported "${saved.name}", but couldn't add ${failed.join(', ')} to the Library.`
+      : `Imported template "${saved.name}".`, { error: failed.length > 0 });
+  } catch (err) {
+    say(`Could not import template: ${err?.message || err}`, { error: true });
   }
 });
+
+function templateMigrationState() {
+  try { return localStorage.getItem(TEMPLATE_MIGRATION_KEY) || ''; } catch { return ''; }
+}
+
+function setTemplateMigrationState(v) {
+  try { localStorage.setItem(TEMPLATE_MIGRATION_KEY, v); } catch {}
+}
+
+async function browserTemplatesToMigrate() {
+  if (!storage.isServer() || templateMigrationState() === 'done') return 0;
+  return (await storage.listBrowserTemplates()).length;
+}
+
+async function migrateBrowserTemplates() {
+  const list = await storage.listBrowserTemplates();
+  if (!list.length) {
+    setTemplateMigrationState('done');
+    return;
+  }
+  toast(`Importing ${list.length} template${list.length === 1 ? '' : 's'}…`, { ms: 60000 });
+  const existing = new Set((await storage.listTemplates()).map((t) => t.name.toLowerCase()));
+  let imported = 0;
+  const problems = [];
+  for (const t of list) {
+    let name = normalizeTemplateName(t.name);
+    if (existing.has(name.toLowerCase())) name = normalizeTemplateName(`${name} (browser)`);
+    try {
+      const saved = await storeTemplate({ ...t, name }, { confirmReplace: false });
+      if (saved) {
+        imported++;
+        existing.add(saved.name.toLowerCase());
+      }
+    } catch (err) {
+      problems.push(`${t.name}: ${err?.message || err}`);
+    }
+  }
+  if (!problems.length) setTemplateMigrationState('done');
+  await templatesChanged();
+  toast(problems.length
+    ? `Imported ${imported}; failed: ${problems.join('; ')}`
+    : `Imported ${imported} template${imported === 1 ? '' : 's'} to the server. The browser copies are kept as a backup.`,
+  { error: problems.length > 0, ms: 7000 });
+}
+
+async function offerBrowserTemplateMigration() {
+  if (templateMigrationState()) return;
+  const count = await browserTemplatesToMigrate();
+  if (!count) return;
+  setTemplateMigrationState('asked');
+  const ok = await showConfirm(
+    `Found ${count} template${count === 1 ? '' : 's'} saved only in this browser.\n\nImport ${count === 1 ? 'it' : 'them'} to the ahoy server so ${count === 1 ? 'it shows' : 'they show'} up in the Library? Any media ${count === 1 ? 'it uses' : 'they use'} is added to the Library too.`,
+    { title: 'Import browser templates?', confirmLabel: 'Import', cancelLabel: 'Not now' },
+  );
+  if (ok) await migrateBrowserTemplates();
+  else setStatus('You can import browser templates later from Library → Templates.');
+}
 
 btnLoadExample.addEventListener('click', async () => {
   if (cards.length) {
@@ -3597,6 +3793,19 @@ async function muxToMp4(webmBlob, audioFileObjOrNull) {
   return new Blob([out.buffer], { type: 'video/mp4' });
 }
 
+// The loaded audio as a File for export, whether it came from the Library, a restored draft or memory.
+async function getExportAudioFile() {
+  const src = getAudioPersistSrc();
+  if (!src) return null;
+  let blob;
+  if (audioSource?.assetId) {
+    try { blob = await storage.getAssetBlob(audioSource.assetId); } catch { blob = null; }
+  }
+  if (!blob) blob = await (await fetch(src)).blob();
+  const ext = audioSource?.ext || EXT_BY_MIME[String(blob.type).toLowerCase()] || 'bin';
+  return new File([blob], `audio.${ext}`, { type: blob.type });
+}
+
 btnExport.addEventListener('click', async () => {
   if (!isProjectValid()) return;
 
@@ -3614,7 +3823,7 @@ btnExport.addEventListener('click', async () => {
   btnStop.disabled = true;
 
   try {
-    const audio = audioFile.files?.[0] || null;
+    const audio = await getExportAudioFile();
 
     const mp4Mime = pickMp4Mime();
     const canEmbedAudio = !!(audio && typeof audioPlayer.captureStream === 'function');
@@ -3638,12 +3847,28 @@ btnExport.addEventListener('click', async () => {
 
     showExportResult(url);
 
+    const name = getExportName();
+    let fileName = exportFileName(name);
+    let savedNote = '';
+    try {
+      setStatus('Saving to Exports...');
+      const { export: saved, outputError } = await storage.saveExport(mp4, name);
+      fileName = saved.fileName || fileName;
+      savedNote = ' Saved to Library → Exports.';
+      if (saved.outputPath) savedNote += ` Also written to ${saved.outputPath}.`;
+      if (outputError) savedNote += ` Output folder: ${outputError}`;
+      if (currentView === 'library') libraryUi.renderExports();
+    } catch (err) {
+      console.warn('Could not save export', err);
+      savedNote = ` Could not save it to Exports (${err?.message || err}); the download still worked.`;
+    }
+
     downloadLink.href = url;
-    downloadLink.download = `bump-${new Date().toISOString().replace(/[:.]/g,'-')}.mp4`;
+    downloadLink.download = fileName;
     downloadLink.click();
 
     setProgress(1);
-    setStatus('Done. Check out your video above, or go back to edit.');
+    setStatus(`Done: ${fileName}.${savedNote}`);
   } catch (err) {
     console.error(err);
     const msg = String(err?.message || err);
@@ -3664,6 +3889,10 @@ for (const el of [
   el.addEventListener('input',  () => { updateMeta(); refreshCanvasFromSettings(); scheduleSaveProject(); });
 }
 
+for (const el of [exportTitleEl, exportYearEl]) {
+  el?.addEventListener('input', () => { syncExportNameHint(); scheduleSaveProject(); });
+}
+
 resolutionSel?.addEventListener('change', () => {
   scaleFontSizeOnResolutionChange();
   updateMeta();
@@ -3671,7 +3900,159 @@ resolutionSel?.addEventListener('change', () => {
   scheduleSaveProject();
 });
 
+// ---- top-level views ----
+
+function viewFromHash() {
+  const name = (location.hash || '').replace(/^#\/?/, '');
+  return VIEWS.includes(name) ? name : 'bumps';
+}
+
+function setView(name, { updateHash = true, focus = false } = {}) {
+  if (!VIEWS.includes(name)) name = 'bumps';
+  const changed = name !== currentView;
+  if (changed && currentView === 'bumps' && isPreviewing) stopPreview();
+  currentView = name;
+  for (const tab of appNavTabs) {
+    const active = tab.dataset.view === name;
+    tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    tab.tabIndex = active ? 0 : -1;
+    tab.classList.toggle('appNavTab-active', active);
+    if (active && focus) tab.focus();
+  }
+  document.querySelectorAll('.appView').forEach((v) => { v.hidden = v.dataset.view !== name; });
+  if (bumpsActions) bumpsActions.hidden = name !== 'bumps';
+  if (updateHash) {
+    const hash = name === 'bumps' ? '' : `#/${name}`;
+    if (location.hash !== hash) history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
+  }
+  libraryUi?.setVisible(name === 'library');
+  if (name === 'settings') renderSettings();
+  if (changed && name === 'bumps' && !isPreviewing) refreshEditView();
+  if (changed) window.scrollTo({ top: 0 });
+}
+
+function initViews() {
+  for (const tab of appNavTabs) {
+    tab.addEventListener('click', () => setView(tab.dataset.view));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const i = appNavTabs.indexOf(tab);
+      const next = appNavTabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + appNavTabs.length) % appNavTabs.length];
+      setView(next.dataset.view, { focus: true });
+    });
+  }
+  window.addEventListener('hashchange', () => setView(viewFromHash(), { updateHash: false }));
+  setView(viewFromHash(), { updateHash: false });
+}
+
+// ---- settings ----
+
+function setSettingsStatus(msg, { error = false } = {}) {
+  settingsOutputStatus.textContent = msg;
+  settingsOutputStatus.classList.toggle('settingsStatus-error', error);
+}
+
+function describeOutputSettings(s) {
+  if (!s.outputRootAvailable) {
+    return {
+      msg: `${s.outputRoot} is not mounted, so this is off. Add a volume such as "/path/to/plex/prerolls:${s.outputRoot}" to your compose file and recreate the container.`,
+      error: !!s.outputFolder,
+    };
+  }
+  if (s.outputFolder) return { msg: `On. Each export is also written inside ${s.outputFolder}.` };
+  return { msg: `Off. Enter ${s.outputRoot} or a folder inside it (for example ${s.outputRoot}/prerolls).` };
+}
+
+async function renderSettings() {
+  if (!settingsOutputForm) return;
+  const server = storage.isServer();
+  settingsOutputFolder.disabled = !server;
+  btnSaveOutputFolder.disabled = !server;
+  btnClearOutputFolder.disabled = !server;
+  if (!server) {
+    settingsOutputFolder.value = '';
+    settingsOutputFolder.placeholder = '/output/prerolls';
+    setSettingsStatus('Needs the ahoy server (Docker or the Node server). In this mode exports are kept in the browser and downloaded.');
+    return;
+  }
+  try {
+    serverSettings = await storage.getServerSettings();
+  } catch (err) {
+    setSettingsStatus(`Could not load settings: ${err?.message || err}`, { error: true });
+    return;
+  }
+  if (document.activeElement !== settingsOutputFolder) settingsOutputFolder.value = serverSettings.outputFolder || '';
+  settingsOutputFolder.placeholder = `${serverSettings.outputRoot}/prerolls`;
+  const { msg, error } = describeOutputSettings(serverSettings);
+  setSettingsStatus(msg, { error });
+  syncExportNameHint();
+}
+
+async function saveOutputFolder(value) {
+  btnSaveOutputFolder.disabled = true;
+  try {
+    serverSettings = await storage.saveServerSettings({ outputFolder: value });
+    settingsOutputFolder.value = serverSettings.outputFolder || '';
+    const { msg, error } = describeOutputSettings(serverSettings);
+    setSettingsStatus(msg, { error });
+    toast(serverSettings.outputFolder ? 'Output folder saved.' : 'Output folder turned off.');
+    syncExportNameHint();
+  } catch (err) {
+    setSettingsStatus(err?.message || String(err), { error: true });
+  } finally {
+    btnSaveOutputFolder.disabled = false;
+  }
+}
+
+settingsOutputForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  saveOutputFolder(settingsOutputFolder.value.trim());
+});
+btnClearOutputFolder?.addEventListener('click', () => saveOutputFolder(''));
+
+// ---- library hooks ----
+
+function describeAssetUse(asset) {
+  if (asset.kind === 'font') {
+    return fontUsageCount(userFontStack(asset.id)) ? 'Text using this font will switch back to the default font.' : '';
+  }
+  const used = cards.some((c) => c.image?.assetId === asset.id)
+    || audioSource?.assetId === asset.id
+    || bg.assetId === asset.id;
+  return used ? 'Your current bump uses it. It keeps working until you reload, then shows as missing.' : '';
+}
+
+function initLibrary() {
+  libraryUi = initLibraryUi({
+    showConfirm,
+    showPrompt,
+    fontStackForAsset: userFontStack,
+    describeAssetUse,
+    onAssetsAdded: addFontAssets,
+    onAssetRenamed(asset) {
+      const font = userFonts.find((f) => f.id === asset.id);
+      if (font) {
+        font.name = asset.name;
+        sortUserFonts();
+        refreshFontPickers();
+      }
+    },
+    onAssetDeleted(asset) {
+      if (asset.kind === 'font') forgetUserFont(asset.id);
+    },
+    loadTemplate: loadTemplateById,
+    exportTemplate: exportTemplateBundle,
+    importTemplate: openTemplateImport,
+    browserTemplatesToMigrate,
+    migrateBrowserTemplates,
+    onTemplatesChanged: () => templatesChanged(),
+  });
+}
+
 async function initApp() {
+  await storage.detectBackend();
+  initLibrary();
   initOptionTabs();
   initFontPicker();
   try {
@@ -3690,26 +4071,34 @@ async function initApp() {
   initTemplatesPanel();
   await refreshTemplatesUi();
   syncGlobalFontPickerFromValue();
+  if (exportYearEl) exportYearEl.placeholder = String(currentYear());
+  if (storage.isServer()) {
+    try { serverSettings = await storage.getServerSettings(); } catch {}
+  }
+  syncExportNameHint();
+  initViews();
 
   updateMeta();
   updateActionButtons();
   setStatus(restored
     ? 'Restored your last draft. Double-click text in the preview to edit.'
     : 'Select a card, then drag text (gold) or image (blue) in the preview.');
+  await offerBrowserTemplateMigration();
 }
 
 function setupDeselectHandlers() {
   document.addEventListener('click', (e) => {
-    if (selectedCardIndex == null) return;
+    if (selectedCardIndex == null || currentView !== 'bumps') return;
     if (e.target.closest('.cardItem')) return;
     if (e.target.closest('button, a')) return;
-    if (e.target.closest('#canvas, .canvasWrapTop, #resultVideo, .canvasTextEdit')) return;
+    if (e.target.closest('#canvas, .canvasWrapTop, #resultVideo, .canvasTextEdit, .sourceMenu, #assetPicker')) return;
     deselectCard();
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented || selectedCardIndex == null) return;
     if (canvasTextEditEl || !confirmDialog?.hidden || !promptDialog?.hidden) return;
+    if (libraryUi?.isPickerOpen()) return;
     if (document.activeElement?.closest?.('.cardItem')) document.activeElement.blur();
     deselectCard();
   });

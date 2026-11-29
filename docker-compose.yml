@@ -6,6 +6,9 @@ services:
       - "1234:80"
     volumes:
       - ahoy-data:/data
+      # Optional output folder (Settings → Output folder). Map a host folder, e.g. Plex prerolls,
+      # then set the folder in Settings; each export is also written to <folder>/<Title> (<Year>)/.
+      # - /path/to/plex/prerolls:/output
     restart: unless-stopped
 
 volumes:

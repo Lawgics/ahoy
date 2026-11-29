@@ -27,19 +27,21 @@ _App walkthrough (screen recording) coming soon._
 [ahoy] is a small browser app — no video editor to learn. You build a short bump slide-by-slide, preview it, and download an MP4 for Plex.
 
 - **Create a multi-part bump** — Add cards (like slides). Each card shows for a few seconds, one after another — perfect for "hey everyone" → the news → a sign-off, or step-by-step how-tos.
-- **Use text, images, or both** — Type your message, upload a logo, screenshot, or photo, or combine them on the same card (e.g. a UI screenshot + a one-line tip).
+- **Use text, images, or both** — Type your message, add a logo, screenshot, or photo, or combine them on the same card (e.g. a UI screenshot + a one-line tip).
 - **Teach a quick workflow** — Drop screenshots onto cards and walk users through a process in the same format as an announcement — no full video editor required.
 - **Control timing** — Set how long each card stays on screen. Not sure? Click the **Suggested** time under Seconds and it picks a readable length based on the card's word and character count.
 - **Style text per card** — Set a default font under **Text style**, then override font or size on individual cards (e.g. a quiet `[ahoy]` whisper on the last card).
-- **Use your own fonts** — **Upload font** (TTF, OTF, WOFF, WOFF2) under **Text style**. Uploads show up under **Your fonts** in every font menu, previewed in their own typeface, and render in the preview and exported MP4. In Docker they're saved on the server; when running from source with a plain static server they're saved in your browser.
+- **Keep everything in a Library** — The **Library** tab holds your images and logos, audio, background images/videos, and fonts, plus saved templates and past exports. Browse, filter, rename, delete, or drag in a batch of files at once. Every upload button in the editor offers **Upload from computer** or **Choose from library**, and anything you upload from your computer lands in the Library automatically. In Docker it's all saved on the server; when running from source with a plain static server it's saved in your browser.
+- **Use your own fonts** — **Add font** (TTF, OTF, WOFF, WOFF2) under **Text style**. Fonts show up under **Your fonts** in every font menu, previewed in their own typeface, and render in the preview and exported MP4.
 - **Position everything visually** — Click a card, then drag text and images in the preview until the layout looks right. No coordinate math.
 - **Add atmosphere (optional)** — Background image or video (with mute/loop controls), light grain, quick fades, background music — or skip all of it and keep the classic black bump look.
-- **Choose output size** — **Output** sets resolution and FPS; font size scales automatically when you change resolution.
+- **Choose output size and name** — **Output** sets the export **Title** and **Year** (files are named `Title (Year).mp4`), resolution, and FPS; font size scales automatically when you change resolution.
 - **Preview the full video** — Hit **Preview** to watch the whole bump; a progress bar shows how far you are.
-- **Export an MP4** — One click downloads a file you can drop into Plex pre-rolls, NeXroll, or a media folder. After export you can play the result in the app, then go back to editing.
+- **Export an MP4** — One click downloads a file you can drop into Plex pre-rolls, NeXroll, or a media folder. Each export is also kept under **Library → Exports** to re-download later. After export you can play the result in the app, then go back to editing.
+- **Send exports straight to Plex (Docker)** — Mount a folder (e.g. your Plex prerolls folder) at `/output` and set it under **Settings → Output folder**; every export is also written to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`.
 - **Pick up where you left off** — Your work saves automatically in the browser while you edit.
-- **Save templates** — Use **Templates** in the top bar to save a reusable deck (greeting, logo, sign-off, music, and more), load it for the next video, or export/import a backup file.
-- **Preview uploads** — Play audio and check background files in the editor before you export.
+- **Save templates** — Use **Templates** in the top bar to save a reusable deck (greeting, logo, sign-off, music, and more) and load it for the next video. Manage them in **Library → Templates**; **Export** makes a single file that includes the template's images, audio, background, and fonts, and **Import template** brings it back on any install.
+- **Preview media** — Play audio and check background files in the editor before you export.
 
 ## Get started
 
@@ -64,7 +66,17 @@ volumes:
   ahoy-data:
 ```
 
-The `ahoy-data` volume keeps uploaded fonts across container updates.
+The `ahoy-data` volume keeps your Library (images, audio, backgrounds, fonts), templates, exports, and settings across container updates.
+
+**Optional: write exports into a Plex folder.** Add a second mount and set it under **Settings → Output folder** in the app:
+
+```yaml
+    volumes:
+      - ahoy-data:/data
+      - /path/to/plex/prerolls:/output
+```
+
+Each export is then also saved as `/output/<Title> (<Year>)/<Title> (<Year>).mp4` (or inside the subfolder you pick). The container writes as root, so check the files' owner if Plex can't read them.
 
 Or from a git clone:
 
@@ -124,17 +136,17 @@ For the most reliable **Export MP4** experience (especially in Firefox), use the
 2. Click a card to expand it, then:
    - Type your **Text** (or leave blank if the card is image-only)
    - Set **Seconds** (or click **Suggested: X.Xs** to apply the recommended time)
-   - Optionally **Add image** to add a picture
+   - Optionally **Add image** to add a picture (from your computer or the Library)
    - Optionally set **Font override** / **Size override** for that card only
    - Use **Text position** / **Image position** dropdowns, or click the card and **drag in the preview**
 3. Use the **grip** (six dots) on a card to drag and reorder cards.
-4. Optional: use the tabs below the cards. **Output**: pick resolution and FPS. **Background** and **Audio**: add a backdrop or music (a dot on the tab means one is set). **Text style**: set the default font (or **Upload font** to add your own), fade, and grain. Delete an uploaded font from the list under the upload button.
+4. Optional: use the tabs below the cards. **Output**: set the export title and year, resolution, and FPS. **Background** and **Audio**: add a backdrop or music (a dot on the tab means one is set). **Text style**: set the default font (or **Add font** to bring your own), fade, and grain. Delete a font from the list under the button or from the **Library**.
 5. Click **Preview** to watch the full timeline. Click **Stop** when done.
 
 ### Export and use on Plex
 
-1. Click **Export MP4**. Your browser downloads the video (usually takes a few seconds). You can play it in the preview area, then click **Back to editor** when you're ready to keep working.
-2. Move the MP4 somewhere your Plex server can access.
+1. Click **Export MP4**. Your browser downloads `Title (Year).mp4` (usually takes a few seconds) and a copy is kept under **Library → Exports**. You can play it in the preview area, then click **Back to editor** when you're ready to keep working.
+2. Move the MP4 somewhere your Plex server can access — or, with Docker, set **Settings → Output folder** once and exports land there automatically.
 3. Follow **[Using your videos on Plex](#using-your-videos-on-plex)** below to set it up as a pre-roll (or use [NeXroll](https://github.com/JFLXCLOUD/NeXroll)).
 
 **Tips:**
@@ -144,7 +156,7 @@ For the most reliable **Export MP4** experience (especially in Firefox), use the
 - **Mute background video sound** only affects a video backdrop — not music under **Audio**.
 - Export clears the edit outlines automatically — your MP4 won't have yellow/blue boxes.
 - If **Export** is greyed out, a card is empty — add text or an image to every card.
-- Very large audio or background files might not restore with your draft; the app will tell you if that happens.
+- Your draft remembers Library files by reference, so big images, audio, and videos come back after a refresh. If you delete a file from the Library, a draft or template that used it shows it as missing.
 
 ## Using your videos on Plex
 
@@ -222,7 +234,9 @@ The steps above use only Plex. If you already run [Agregarr](https://github.com/
 
 ## Recent improvements
 
-- **Templates** — Save and load reusable decks from the top bar (including optional music and background). Export or import a backup file to move them between browsers.
+- **Library** — One place for images, audio, backgrounds, fonts, templates, and exports, with **Upload from computer** / **Choose from library** on every upload button.
+- **Output folder** — With Docker, exports can be written straight into a mounted Plex folder as `Title (Year)/Title (Year).mp4`.
+- **Templates** — Save and load reusable decks from the top bar (including optional music and background). Export a single file with all of a template's media and fonts, and import it anywhere.
 - **Preview progress** — While previewing, a progress bar and timer show how far through the bump you are.
 - **After export** — Watch the finished video in the app, then **Back to editor** (or start editing again) to keep working.
 - **Easier in-preview editing** — Double-click text to edit in place; the edit box stays aligned with your layout and can be resized.
@@ -232,7 +246,6 @@ The steps above use only Plex. If you already run [Agregarr](https://github.com/
 
 ## Planned
 
-- Export directly to a server folder (preroll path via volume mount + upload API)
 - Optional basic auth for homelab deployments
 
 ## Credits & lineage
@@ -258,5 +271,5 @@ docker run --rm -p 5173:80 matthuey/as-bump-maker:latest
 ## Notes
 
 - Export works in **Firefox, Chrome, and Edge** when running the Docker image. MP4 conversion happens on the server — the finished file downloads to your browser.
-- Nothing is saved on the server after export; move the MP4 to your Plex pre-roll path yourself.
-- Drafts are stored in your browser only. Clearing site data for this app removes them.
+- With Docker, exports are kept under **Library → Exports** and, if you set an output folder, written there too. With a plain static server they're kept in your browser.
+- Drafts are stored in your browser only (they point at Library files). Clearing site data for this app removes the draft — and, without the Docker server, the browser Library too.

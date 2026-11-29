@@ -15,7 +15,14 @@
       <img class="brandLogo" src="./assets/ahoy-logo.svg?v=2" alt="[ahoy]" width="160" height="40" />
     </div>
 
-    <div class="actions">
+    <nav class="appNav" role="tablist" aria-label="Sections">
+      <button type="button" class="appNavTab" role="tab" data-view="bumps" aria-controls="view-bumps">Bumps</button>
+      <button type="button" class="appNavTab" role="tab" data-view="library" aria-controls="view-library">Library</button>
+      <button type="button" class="appNavTab" role="tab" data-view="collection" aria-controls="view-collection">Collection</button>
+      <button type="button" class="appNavTab" role="tab" data-view="settings" aria-controls="view-settings">Settings</button>
+    </nav>
+
+    <div class="actions" id="bumpsActions">
       <button id="btnPreview" class="btn">Preview</button>
       <button id="btnStop" class="btn secondary" disabled>Stop</button>
       <button type="button" id="btnTemplates" class="btn secondary" aria-expanded="false" aria-controls="templatesPanel">Templates</button>
@@ -24,10 +31,11 @@
     </div>
   </header>
 
+  <div id="view-bumps" class="appView" data-view="bumps" role="tabpanel">
   <div id="templatesPanel" class="box templatesBox templatesPanelTop" hidden>
     <div class="templatesPanelHeader">
       <h2>Templates</h2>
-      <p class="hint templatesHint">Save a reusable deck — greeting, logo, sign-off, music, and more. Load one to start a new announcement.</p>
+      <p class="hint templatesHint">Save a reusable deck — greeting, logo, sign-off, music, and more. Load one to start a new announcement. Manage all templates in the Library.</p>
     </div>
     <div class="templatesRow">
       <label class="templatesSelectLabel">
@@ -46,7 +54,7 @@
       <button type="button" id="btnExportTemplate" class="btn small secondary linkish" disabled>Export template</button>
       <span class="templatesSep">·</span>
       <button type="button" id="btnImportTemplate" class="btn small secondary linkish">Import template</button>
-      <input id="templateImportFile" type="file" accept=".json,.ahoy.json,application/json" hidden />
+      <input id="templateImportFile" type="file" accept=".json,.ahoy,.ahoy.json,application/json" hidden />
     </div>
   </div>
 
@@ -135,17 +143,16 @@
               </label>
             </div>
             <div class="hint">
-              Default text style for cards. Pick a font above (shown in its own typeface), or upload your own; uploads appear under "Your fonts".
+              Default text style for cards. Pick a font above (shown in its own typeface), or add your own; fonts in the Library appear under "Your fonts".
               Override font or size on individual cards. Fade applies when cards appear. Grain is a light texture over the full frame.
             </div>
           </div>
 
           <div class="userFonts">
             <div class="userFontsHeader">
-              <button type="button" id="btnUploadFont" class="btn small secondary">Upload font</button>
+              <button type="button" id="btnUploadFont" class="btn small secondary" aria-haspopup="menu">Add font</button>
               <span id="userFontsHint" class="hint">TTF, OTF, WOFF or WOFF2, up to 10 MB.</span>
             </div>
-            <input id="fontUploadFile" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden />
             <ul id="userFontList" class="userFontList" hidden></ul>
           </div>
         </div>
@@ -155,8 +162,7 @@
         <div class="optionPanelGrid">
           <div>
             <div class="mediaUploadRow">
-              <input id="bgFile" type="file" accept="image/*,video/*" hidden />
-              <button type="button" id="btnBrowseBg" class="btn small secondary">Choose file</button>
+              <button type="button" id="btnBrowseBg" class="btn small secondary" aria-haspopup="menu">Choose file</button>
               <span id="bgFileName" class="mediaFileName">No background</span>
               <button type="button" id="btnClearBg" class="btn small secondary" hidden>Clear</button>
             </div>
@@ -164,7 +170,7 @@
               <img id="bgImagePreview" class="mediaPreview" alt="" />
             </div>
             <div class="hint">
-              Optional. Upload an image or video for the full-frame background behind your cards.
+              Optional. Add an image or video from your computer or the Library for the full-frame background behind your cards.
             </div>
           </div>
 
@@ -204,8 +210,7 @@
       <div class="optionPanel" role="tabpanel" id="optionPanel-audio" data-panel="audio" aria-labelledby="optionTab-audio" hidden>
         <div class="optionPanelNarrow">
           <div class="mediaUploadRow">
-            <input id="audioFile" type="file" accept="audio/*" hidden />
-            <button type="button" id="btnBrowseAudio" class="btn small secondary">Choose audio</button>
+            <button type="button" id="btnBrowseAudio" class="btn small secondary" aria-haspopup="menu">Choose audio</button>
             <span id="audioFileName" class="mediaFileName">No audio</span>
             <button type="button" id="btnClearAudio" class="btn small secondary" hidden>Clear</button>
           </div>
@@ -213,13 +218,24 @@
             <audio id="audioPlayer" controls></audio>
           </div>
           <div class="hint">
-            Optional. Upload a song/beat. Plays during Preview and is included in Export.
+            Optional. Add a song or beat from your computer or the Library. Plays during Preview and is included in Export.
           </div>
         </div>
       </div>
 
       <div class="optionPanel" role="tabpanel" id="optionPanel-output" data-panel="output" aria-labelledby="optionTab-output" hidden>
         <div class="optionPanelNarrow">
+          <div class="grid2 outputNameRow">
+            <label>
+              Title
+              <input id="exportTitle" type="text" maxlength="120" placeholder="Bump" autocomplete="off" />
+            </label>
+            <label>
+              Year
+              <input id="exportYear" type="number" min="1900" max="9999" step="1" placeholder="" />
+            </label>
+          </div>
+          <div class="hint outputNameHint" id="exportNameHint">Exports are named "Title (Year).mp4".</div>
           <div class="grid2">
             <label>
               Resolution
@@ -247,6 +263,102 @@
       </div>
     </section>
   </main>
+  </div>
+
+  <main id="view-library" class="appView appPage" data-view="library" role="tabpanel" hidden>
+    <section class="panel panelBottom libSection" id="libMediaSection">
+      <div class="libHeader">
+        <h2>Media</h2>
+        <div class="libFilters" role="group" aria-label="Filter media">
+          <button type="button" class="libChip libChip-active" data-filter="">All</button>
+          <button type="button" class="libChip" data-filter="image">Images</button>
+          <button type="button" class="libChip" data-filter="video">Video</button>
+          <button type="button" class="libChip" data-filter="audio">Audio</button>
+          <button type="button" class="libChip" data-filter="font">Fonts</button>
+        </div>
+        <button type="button" id="btnLibUpload" class="btn small">Upload files</button>
+        <input id="libUploadFile" type="file" multiple hidden />
+      </div>
+      <p class="hint libHint" id="libStorageHint"></p>
+      <div id="libDrop" class="libDrop">
+        <div id="libGrid" class="libGrid"></div>
+        <div id="libEmpty" class="libEmpty" hidden>
+          <div class="libEmptyTitle">Nothing here yet</div>
+          <div class="hint">Drop images, logos, video, audio or fonts here, or use Upload files.</div>
+        </div>
+        <div class="libDropOverlay" aria-hidden="true">Drop files to add them to the Library</div>
+      </div>
+    </section>
+
+    <section class="panel panelBottom libSection" id="libTemplatesSection">
+      <div class="libHeader">
+        <h2>Templates</h2>
+        <button type="button" id="btnLibImportTemplate" class="btn small secondary">Import template</button>
+      </div>
+      <div id="libTemplateMigrate" class="libNotice" hidden>
+        <span id="libTemplateMigrateText"></span>
+        <button type="button" id="btnLibMigrateTemplates" class="btn small">Import to server</button>
+      </div>
+      <ul id="libTemplates" class="libList"></ul>
+      <p id="libTemplatesEmpty" class="hint" hidden>No templates yet. Use Templates → Save as… in Bumps.</p>
+    </section>
+
+    <section class="panel panelBottom libSection" id="libExportsSection">
+      <div class="libHeader">
+        <h2>Exports</h2>
+      </div>
+      <ul id="libExports" class="libList"></ul>
+      <p id="libExportsEmpty" class="hint" hidden>Exported bumps show up here.</p>
+    </section>
+  </main>
+
+  <main id="view-collection" class="appView appPage" data-view="collection" role="tabpanel" hidden>
+    <section class="panel panelBottom placeholderPanel">
+      <h2>Collection</h2>
+      <p class="hint">Coming soon: browse your Plex collection and the bumps made for it.</p>
+    </section>
+  </main>
+
+  <main id="view-settings" class="appView appPage" data-view="settings" role="tabpanel" hidden>
+    <section class="panel panelBottom settingsSection">
+      <h2>Output folder</h2>
+      <p class="hint settingsLead">
+        When set, every export is also saved to <code>&lt;folder&gt;/&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>,
+        for example a Plex prerolls folder.
+      </p>
+      <form id="settingsOutputForm" class="settingsRow">
+        <label class="settingsField">
+          Folder
+          <input id="settingsOutputFolder" type="text" autocomplete="off" spellcheck="false" />
+        </label>
+        <div class="settingsActions">
+          <button type="submit" id="btnSaveOutputFolder" class="btn small">Save</button>
+          <button type="button" id="btnClearOutputFolder" class="btn small secondary">Turn off</button>
+        </div>
+      </form>
+      <p id="settingsOutputStatus" class="hint"></p>
+    </section>
+  </main>
+
+  <div id="assetPicker" class="confirmDialog" hidden>
+    <div class="confirmDialog__backdrop" data-picker-cancel></div>
+    <div class="confirmDialog__panel pickerPanel" role="dialog" aria-modal="true" aria-labelledby="assetPickerTitle">
+      <div class="pickerHeader">
+        <div id="assetPickerTitle" class="confirmDialog__title">Choose from library</div>
+        <button type="button" id="assetPickerUpload" class="btn small secondary">Upload from computer</button>
+      </div>
+      <div id="assetPickerGrid" class="libGrid pickerGrid"></div>
+      <p id="assetPickerEmpty" class="hint" hidden></p>
+      <div class="confirmDialog__actions">
+        <button type="button" id="assetPickerCancel" class="btn secondary small">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="sourceMenu" class="sourceMenu" role="menu" hidden>
+    <button type="button" role="menuitem" data-source="computer">Upload from computer</button>
+    <button type="button" role="menuitem" data-source="library">Choose from library</button>
+  </div>
 
   <div id="promptDialog" class="confirmDialog" hidden>
     <div class="confirmDialog__backdrop" data-prompt-cancel></div>

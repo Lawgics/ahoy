@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { spawn } from 'child_process';
 import fs from 'fs/promises';
+import { constants as fsConstants } from 'fs';
 import path from 'path';
 import os from 'os';
 import { fileURLToPath } from 'url';
@@ -87,154 +88,618 @@ app.post('/api/mux-mp4', upload.fields([
 });
 
 const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
-const fontsDir = path.join(dataDir, 'fonts');
-const fontsIndexPath = path.join(fontsDir, 'index.json');
+const outputRoot = path.resolve(process.env.OUTPUT_DIR || '/output');
+const libraryDir = path.join(dataDir, 'library');
+const libraryFilesDir = path.join(libraryDir, 'files');
+const templatesDir = path.join(dataDir, 'templates');
+const exportsDir = path.join(dataDir, 'exports');
+const exportsFilesDir = path.join(exportsDir, 'files');
+const settingsPath = path.join(dataDir, 'settings.json');
+const uploadTmpDir = path.join(dataDir, 'tmp');
+
+const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
 const MAX_FONT_BYTES = 10 * 1024 * 1024;
-const FONT_TYPES = {
-  ttf: 'font/ttf',
-  otf: 'font/otf',
-  woff: 'font/woff',
-  woff2: 'font/woff2',
+const ID_RE = /^[0-9a-f-]{36}$/;
+
+const KIND_EXTS = {
+  image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'],
+  video: ['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv'],
+  audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'weba'],
 };
-const fontUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_FONT_BYTES },
+const MIME_BY_EXT = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v',
+  mkv: 'video/x-matroska', ogv: 'video/ogg',
+  mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg',
+  oga: 'audio/ogg', opus: 'audio/opus', flac: 'audio/flac', weba: 'audio/webm',
+  ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2',
+};
+const EXT_BY_MIME = Object.fromEntries(Object.entries(MIME_BY_EXT).map(([ext, mime]) => [mime, ext]));
+
+const diskUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      fs.mkdir(uploadTmpDir, { recursive: true }).then(() => cb(null, uploadTmpDir), cb);
+    },
+    filename: (_req, _file, cb) => cb(null, randomUUID()),
+  }),
+  limits: { fileSize: MAX_UPLOAD_BYTES },
 });
 
-function sniffFontFormat(buf) {
-  if (!buf || buf.length < 4) return null;
-  const sig = buf.subarray(0, 4);
-  const tag = sig.toString('latin1');
-  if (tag === 'wOFF') return 'woff';
-  if (tag === 'wOF2') return 'woff2';
-  if (tag === 'OTTO') return 'otf';
-  if (tag === 'true' || sig.readUInt32BE(0) === 0x00010000) return 'ttf';
-  return null;
-}
-
-async function readFontsIndex() {
-  try {
-    const list = JSON.parse(await fs.readFile(fontsIndexPath, 'utf8'));
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-async function writeFontsIndex(list) {
-  await fs.mkdir(fontsDir, { recursive: true });
-  const tmp = `${fontsIndexPath}.${randomUUID()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(list, null, 2));
-  await fs.rename(tmp, fontsIndexPath);
-}
-
-// Serializes index read-modify-write so concurrent uploads/deletes don't drop entries.
-let fontsIndexLock = Promise.resolve();
-function withFontsIndex(fn) {
-  const run = fontsIndexLock.then(fn, fn);
-  fontsIndexLock = run.catch(() => {});
-  return run;
-}
-
-function publicFont(f) {
-  return {
-    id: f.id,
-    name: f.name,
-    format: f.format,
-    size: f.size,
-    createdAt: f.createdAt,
-    url: `/api/fonts/${f.id}/file`,
+function handleUpload(middleware) {
+  return (req, res, next) => {
+    middleware(req, res, (err) => {
+      if (err?.code === 'LIMIT_FILE_SIZE') {
+        res.status(413).json({ error: 'File is larger than 1 GB.' });
+        return;
+      }
+      if (err) { next(err); return; }
+      next();
+    });
   };
 }
 
-app.get('/api/fonts', async (_req, res) => {
-  const list = await readFontsIndex();
-  res.json({ fonts: list.map(publicFont) });
-});
-
-app.post('/api/fonts', (req, res, next) => {
-  fontUpload.single('font')(req, res, (err) => {
-    if (err?.code === 'LIMIT_FILE_SIZE') {
-      res.status(413).json({ error: 'Font is larger than 10 MB.' });
-      return;
+function createJsonIndex(file) {
+  let lock = Promise.resolve();
+  async function read() {
+    try {
+      const list = JSON.parse(await fs.readFile(file, 'utf8'));
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
     }
-    if (err) { next(err); return; }
-    next();
-  });
-}, async (req, res) => {
-  const file = req.file;
-  if (!file) {
-    res.status(400).json({ error: 'Missing font file.' });
-    return;
   }
-  const format = sniffFontFormat(file.buffer);
-  if (!format) {
-    res.status(415).json({ error: 'Not a TTF, OTF, WOFF, or WOFF2 font.' });
-    return;
+  async function write(list) {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(list, null, 2));
+    await fs.rename(tmp, file);
   }
-  const rawName = String(req.body?.name || file.originalname || 'Font')
-    .replace(/\.(ttf|otf|woff2?)$/i, '')
+  // Serializes read-modify-write so concurrent requests don't drop entries.
+  function mutate(fn) {
+    const run = lock.then(async () => {
+      const list = await read();
+      const result = await fn(list);
+      await write(list);
+      return result;
+    });
+    lock = run.catch(() => {});
+    return run;
+  }
+  return { read, mutate };
+}
+
+const libraryIndex = createJsonIndex(path.join(libraryDir, 'index.json'));
+const exportsIndex = createJsonIndex(path.join(exportsDir, 'index.json'));
+
+function sniffFontFormat(buf) {
+  if (!buf || buf.length < 4) return null;
+  const tag = buf.subarray(0, 4).toString('latin1');
+  if (tag === 'wOFF') return 'woff';
+  if (tag === 'wOF2') return 'woff2';
+  if (tag === 'OTTO') return 'otf';
+  if (tag === 'true' || buf.readUInt32BE(0) === 0x00010000) return 'ttf';
+  return null;
+}
+
+async function readHead(filePath, bytes = 4) {
+  const fh = await fs.open(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    const { bytesRead } = await fh.read(buf, 0, bytes, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
+}
+
+async function detectAsset(filePath, originalName, mimetype) {
+  const fontFormat = sniffFontFormat(await readHead(filePath));
+  if (fontFormat) return { kind: 'font', ext: fontFormat };
+  const ext = extFromName(originalName);
+  for (const [kind, exts] of Object.entries(KIND_EXTS)) {
+    if (exts.includes(ext)) return { kind, ext: ext === 'jpeg' ? 'jpg' : ext };
+  }
+  const mime = String(mimetype || '').toLowerCase();
+  const kind = ['image', 'video', 'audio'].find((k) => mime.startsWith(`${k}/`));
+  if (kind && EXT_BY_MIME[mime]) return { kind, ext: EXT_BY_MIME[mime] };
+  return null;
+}
+
+function cleanName(raw, fallback) {
+  return String(raw || '')
     .replace(/[\u0000-\u001f]/g, '')
     .trim()
-    .slice(0, 80) || 'Font';
+    .slice(0, 120) || fallback;
+}
 
-  try {
-    const entry = await withFontsIndex(async () => {
+function baseName(originalName) {
+  return String(originalName || '').replace(/\.[a-z0-9]{1,5}$/i, '');
+}
+
+function publicAsset(a) {
+  return {
+    id: a.id,
+    kind: a.kind,
+    name: a.name,
+    ext: a.ext,
+    mime: a.mime,
+    size: a.size,
+    createdAt: a.createdAt,
+    url: `/api/library/${a.id}/file`,
+  };
+}
+
+function setUntrustedFileHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
+}
+
+async function removeQuietly(p) {
+  await fs.rm(p, { force: true }).catch(() => {});
+}
+
+// ---- Library ----
+
+app.get('/api/library', async (req, res) => {
+  const kinds = String(req.query.kind || '').split(',').map((k) => k.trim()).filter(Boolean);
+  const list = await libraryIndex.read();
+  const items = kinds.length ? list.filter((a) => kinds.includes(a.kind)) : list;
+  res.json({ assets: items.map(publicAsset) });
+});
+
+app.post('/api/library', handleUpload(diskUpload.array('files', 100)), async (req, res) => {
+  const files = req.files || [];
+  if (!files.length) {
+    res.status(400).json({ error: 'No files uploaded.' });
+    return;
+  }
+  const assets = [];
+  const errors = [];
+  for (const file of files) {
+    try {
+      const detected = await detectAsset(file.path, file.originalname, file.mimetype);
+      if (!detected) {
+        errors.push({ name: file.originalname, error: 'Unsupported file type.' });
+        await removeQuietly(file.path);
+        continue;
+      }
+      if (detected.kind === 'font' && file.size > MAX_FONT_BYTES) {
+        errors.push({ name: file.originalname, error: 'Font is larger than 10 MB.' });
+        await removeQuietly(file.path);
+        continue;
+      }
       const id = randomUUID();
-      await fs.mkdir(fontsDir, { recursive: true });
-      await fs.writeFile(path.join(fontsDir, `${id}.${format}`), file.buffer);
+      await fs.mkdir(libraryFilesDir, { recursive: true });
+      await fs.rename(file.path, path.join(libraryFilesDir, `${id}.${detected.ext}`));
       const item = {
         id,
-        name: rawName,
-        format,
+        kind: detected.kind,
+        name: cleanName(baseName(file.originalname), 'Untitled'),
+        ext: detected.ext,
+        mime: MIME_BY_EXT[detected.ext] || 'application/octet-stream',
         size: file.size,
         createdAt: new Date().toISOString(),
       };
-      const list = await readFontsIndex();
-      list.push(item);
-      await writeFontsIndex(list);
-      return item;
-    });
-    res.status(201).json({ font: publicFont(entry) });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Could not save font.' });
+      await libraryIndex.mutate((list) => { list.push(item); });
+      assets.push(publicAsset(item));
+    } catch (err) {
+      console.error(err);
+      errors.push({ name: file.originalname, error: 'Could not save file.' });
+      await removeQuietly(file.path);
+    }
   }
+  res.status(assets.length ? 201 : 415).json({ assets, errors });
 });
 
-const FONT_ID_RE = /^[0-9a-f-]{36}$/;
-
-app.get('/api/fonts/:id/file', async (req, res) => {
+app.get('/api/library/:id/file', async (req, res) => {
   const { id } = req.params;
-  if (!FONT_ID_RE.test(id)) { res.status(404).end(); return; }
-  const font = (await readFontsIndex()).find((f) => f.id === id);
-  if (!font) { res.status(404).end(); return; }
-  res.setHeader('Content-Type', FONT_TYPES[font.format] || 'application/octet-stream');
+  if (!ID_RE.test(id)) { res.status(404).end(); return; }
+  const asset = (await libraryIndex.read()).find((a) => a.id === id);
+  if (!asset) { res.status(404).end(); return; }
+  setUntrustedFileHeaders(res);
+  res.setHeader('Content-Type', asset.mime || 'application/octet-stream');
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-  res.sendFile(path.join(fontsDir, `${font.id}.${font.format}`), (err) => {
+  res.sendFile(path.join(libraryFilesDir, `${asset.id}.${asset.ext}`), (err) => {
     if (err && !res.headersSent) res.status(404).end();
   });
 });
 
-app.delete('/api/fonts/:id', async (req, res) => {
+app.patch('/api/library/:id', express.json(), async (req, res) => {
   const { id } = req.params;
-  if (!FONT_ID_RE.test(id)) { res.status(404).json({ error: 'Not found.' }); return; }
+  const name = cleanName(req.body?.name, '');
+  if (!ID_RE.test(id) || !name) { res.status(400).json({ error: 'A name is required.' }); return; }
+  const updated = await libraryIndex.mutate((list) => {
+    const asset = list.find((a) => a.id === id);
+    if (asset) asset.name = name;
+    return asset;
+  });
+  if (!updated) { res.status(404).json({ error: 'Not found.' }); return; }
+  res.json({ asset: publicAsset(updated) });
+});
+
+app.delete('/api/library/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!ID_RE.test(id)) { res.status(404).json({ error: 'Not found.' }); return; }
+  const removed = await libraryIndex.mutate((list) => {
+    const i = list.findIndex((a) => a.id === id);
+    return i >= 0 ? list.splice(i, 1)[0] : null;
+  });
+  if (!removed) { res.status(404).json({ error: 'Not found.' }); return; }
+  await removeQuietly(path.join(libraryFilesDir, `${removed.id}.${removed.ext}`));
+  res.json({ ok: true });
+});
+
+// ---- Templates ----
+
+const MAX_TEMPLATE_NAME = 80;
+
+function templatePath(id) {
+  return path.join(templatesDir, `${id}.json`);
+}
+
+async function readTemplate(id) {
   try {
-    const removed = await withFontsIndex(async () => {
-      const list = await readFontsIndex();
-      const font = list.find((f) => f.id === id);
-      if (!font) return false;
-      await writeFontsIndex(list.filter((f) => f.id !== id));
-      await fs.rm(path.join(fontsDir, `${font.id}.${font.format}`), { force: true });
-      return true;
-    });
-    if (!removed) { res.status(404).json({ error: 'Not found.' }); return; }
-    res.json({ ok: true });
+    return JSON.parse(await fs.readFile(templatePath(id), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function listTemplates() {
+  let names = [];
+  try { names = await fs.readdir(templatesDir); } catch { return []; }
+  const out = [];
+  for (const file of names) {
+    const m = file.match(/^([0-9a-f-]{36})\.json$/);
+    if (!m) continue;
+    const t = await readTemplate(m[1]);
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+function templateSummary(t) {
+  return {
+    id: t.id,
+    name: t.name,
+    savedAt: t.savedAt,
+    cardCount: Array.isArray(t.cards) ? t.cards.length : 0,
+    hasAudio: !!t.audio,
+    hasBackground: !!t.background,
+  };
+}
+
+let templatesLock = Promise.resolve();
+function withTemplatesLock(fn) {
+  const run = templatesLock.then(fn, fn);
+  templatesLock = run.catch(() => {});
+  return run;
+}
+
+function validTemplateBody(body) {
+  return body && typeof body === 'object' && Array.isArray(body.cards) && body.cards.length > 0;
+}
+
+async function findTemplateByName(name, exceptId) {
+  const key = name.toLowerCase();
+  return (await listTemplates()).find((t) => t.id !== exceptId && String(t.name).toLowerCase() === key) || null;
+}
+
+async function writeTemplate(record) {
+  await fs.mkdir(templatesDir, { recursive: true });
+  const tmp = `${templatePath(record.id)}.${randomUUID()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(record, null, 2));
+  await fs.rename(tmp, templatePath(record.id));
+}
+
+const templateJson = express.json({ limit: '5mb' });
+
+app.get('/api/templates', async (_req, res) => {
+  const list = await listTemplates();
+  list.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
+  res.json({ templates: list.map(templateSummary) });
+});
+
+app.get('/api/templates/:id', async (req, res) => {
+  const { id } = req.params;
+  const t = ID_RE.test(id) ? await readTemplate(id) : null;
+  if (!t) { res.status(404).json({ error: 'Not found.' }); return; }
+  res.json({ template: t });
+});
+
+app.post('/api/templates', templateJson, async (req, res) => {
+  const body = req.body;
+  const name = cleanName(body?.name, '').slice(0, MAX_TEMPLATE_NAME);
+  if (!validTemplateBody(body) || !name) {
+    res.status(400).json({ error: 'A template needs a name and at least one card.' });
+    return;
+  }
+  const result = await withTemplatesLock(async () => {
+    const clash = await findTemplateByName(name);
+    if (clash) return { clash };
+    const record = { ...body, id: randomUUID(), name, savedAt: new Date().toISOString() };
+    await writeTemplate(record);
+    return { record };
+  });
+  if (result.clash) {
+    res.status(409).json({ error: 'A template with that name already exists.', id: result.clash.id });
+    return;
+  }
+  res.status(201).json({ template: templateSummary(result.record) });
+});
+
+app.put('/api/templates/:id', templateJson, async (req, res) => {
+  const { id } = req.params;
+  const body = req.body;
+  const name = cleanName(body?.name, '').slice(0, MAX_TEMPLATE_NAME);
+  if (!ID_RE.test(id) || !validTemplateBody(body) || !name) {
+    res.status(400).json({ error: 'A template needs a name and at least one card.' });
+    return;
+  }
+  const result = await withTemplatesLock(async () => {
+    if (!(await readTemplate(id))) return { missing: true };
+    if (await findTemplateByName(name, id)) return { clash: true };
+    const record = { ...body, id, name, savedAt: new Date().toISOString() };
+    await writeTemplate(record);
+    return { record };
+  });
+  if (result.missing) { res.status(404).json({ error: 'Not found.' }); return; }
+  if (result.clash) { res.status(409).json({ error: 'A template with that name already exists.' }); return; }
+  res.json({ template: templateSummary(result.record) });
+});
+
+app.patch('/api/templates/:id', express.json(), async (req, res) => {
+  const { id } = req.params;
+  const name = cleanName(req.body?.name, '').slice(0, MAX_TEMPLATE_NAME);
+  if (!ID_RE.test(id) || !name) { res.status(400).json({ error: 'A name is required.' }); return; }
+  const result = await withTemplatesLock(async () => {
+    const t = await readTemplate(id);
+    if (!t) return { missing: true };
+    if (await findTemplateByName(name, id)) return { clash: true };
+    t.name = name;
+    await writeTemplate(t);
+    return { record: t };
+  });
+  if (result.missing) { res.status(404).json({ error: 'Not found.' }); return; }
+  if (result.clash) { res.status(409).json({ error: 'A template with that name already exists.' }); return; }
+  res.json({ template: templateSummary(result.record) });
+});
+
+app.delete('/api/templates/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!ID_RE.test(id)) { res.status(404).json({ error: 'Not found.' }); return; }
+  const removed = await withTemplatesLock(async () => {
+    if (!(await readTemplate(id))) return false;
+    await fs.rm(templatePath(id), { force: true });
+    return true;
+  });
+  if (!removed) { res.status(404).json({ error: 'Not found.' }); return; }
+  res.json({ ok: true });
+});
+
+// ---- Settings ----
+
+async function readSettings() {
+  try {
+    const s = JSON.parse(await fs.readFile(settingsPath, 'utf8'));
+    return s && typeof s === 'object' ? s : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeSettings(s) {
+  await fs.mkdir(dataDir, { recursive: true });
+  const tmp = `${settingsPath}.${randomUUID()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(s, null, 2));
+  await fs.rename(tmp, settingsPath);
+}
+
+function resolveOutputFolder(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return { folder: '' };
+  const resolved = path.resolve(outputRoot, value);
+  if (resolved !== outputRoot && !resolved.startsWith(outputRoot + path.sep)) {
+    return { error: `The output folder must be ${outputRoot} or a folder inside it.` };
+  }
+  return { folder: resolved };
+}
+
+async function isDirectory(p) {
+  try {
+    return (await fs.stat(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function publicSettings() {
+  const s = await readSettings();
+  return {
+    outputFolder: s.outputFolder || '',
+    outputRoot,
+    outputRootAvailable: await isDirectory(outputRoot),
+  };
+}
+
+app.get('/api/settings', async (_req, res) => {
+  res.json({ settings: await publicSettings() });
+});
+
+app.put('/api/settings', express.json(), async (req, res) => {
+  const { folder, error } = resolveOutputFolder(req.body?.outputFolder);
+  if (error) { res.status(400).json({ error }); return; }
+  if (folder) {
+    if (!(await isDirectory(outputRoot))) {
+      res.status(400).json({ error: `${outputRoot} is not mounted. Add the output volume to your compose file first.` });
+      return;
+    }
+    try {
+      await fs.mkdir(folder, { recursive: true });
+      await fs.access(folder, fsConstants.W_OK);
+    } catch {
+      res.status(400).json({ error: `Cannot write to ${folder}. Check the mount permissions.` });
+      return;
+    }
+  }
+  const s = await readSettings();
+  s.outputFolder = folder;
+  await writeSettings(s);
+  res.json({ settings: await publicSettings() });
+});
+
+// ---- Exports ----
+
+function cleanTitle(raw) {
+  return String(raw || '')
+    .replace(/\s*:\s*/g, ' - ')
+    .replace(/[/\\]+/g, ' ')
+    .replace(/[\u0000-\u001f<>"|?*]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 120) || 'Bump';
+}
+
+function cleanYear(raw) {
+  const y = Number.parseInt(raw, 10);
+  return Number.isFinite(y) && y >= 1900 && y <= 9999 ? y : new Date().getFullYear();
+}
+
+function exportFileTitle(e) {
+  return `${e.title} (${e.year})`;
+}
+
+function publicExport(e) {
+  return {
+    id: e.id,
+    title: e.title,
+    year: e.year,
+    fileName: `${exportFileTitle(e)}.mp4`,
+    size: e.size,
+    createdAt: e.createdAt,
+    outputPath: e.outputPath || null,
+    url: `/api/exports/${e.id}/file`,
+  };
+}
+
+app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, res) => {
+  const file = req.file;
+  if (!file) { res.status(400).json({ error: 'Missing video file.' }); return; }
+  const entry = {
+    id: randomUUID(),
+    title: cleanTitle(req.body?.title),
+    year: cleanYear(req.body?.year),
+    size: file.size,
+    createdAt: new Date().toISOString(),
+    outputPath: null,
+  };
+  try {
+    await fs.mkdir(exportsFilesDir, { recursive: true });
+    const stored = path.join(exportsFilesDir, `${entry.id}.mp4`);
+    await fs.rename(file.path, stored);
+
+    let outputError = null;
+    const { outputFolder } = await readSettings();
+    if (outputFolder) {
+      const { folder, error } = resolveOutputFolder(outputFolder);
+      if (error || !(await isDirectory(outputRoot))) {
+        outputError = error || `${outputRoot} is not mounted.`;
+      } else {
+        try {
+          const dir = path.join(folder, exportFileTitle(entry));
+          await fs.mkdir(dir, { recursive: true });
+          const target = path.join(dir, `${exportFileTitle(entry)}.mp4`);
+          await fs.copyFile(stored, target);
+          entry.outputPath = target;
+        } catch (err) {
+          console.error(err);
+          outputError = `Could not write to the output folder: ${err.code || err.message}`;
+        }
+      }
+    }
+    await exportsIndex.mutate((list) => { list.push(entry); });
+    res.status(201).json({ export: publicExport(entry), outputError });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'Could not delete font.' });
+    await removeQuietly(file.path);
+    res.status(500).json({ error: 'Could not save export.' });
   }
 });
+
+app.get('/api/exports', async (_req, res) => {
+  const list = await exportsIndex.read();
+  list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  res.json({ exports: list.map(publicExport) });
+});
+
+app.get('/api/exports/:id/file', async (req, res) => {
+  const { id } = req.params;
+  if (!ID_RE.test(id)) { res.status(404).end(); return; }
+  const e = (await exportsIndex.read()).find((x) => x.id === id);
+  if (!e) { res.status(404).end(); return; }
+  const fileName = `${exportFileTitle(e)}.mp4`;
+  res.setHeader('Content-Type', 'video/mp4');
+  if (req.query.download != null) {
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+  }
+  res.sendFile(path.join(exportsFilesDir, `${e.id}.mp4`), (err) => {
+    if (err && !res.headersSent) res.status(404).end();
+  });
+});
+
+app.delete('/api/exports/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!ID_RE.test(id)) { res.status(404).json({ error: 'Not found.' }); return; }
+  const removed = await exportsIndex.mutate((list) => {
+    const i = list.findIndex((x) => x.id === id);
+    return i >= 0 ? list.splice(i, 1)[0] : null;
+  });
+  if (!removed) { res.status(404).json({ error: 'Not found.' }); return; }
+  await removeQuietly(path.join(exportsFilesDir, `${removed.id}.mp4`));
+  res.json({ ok: true });
+});
+
+// Fonts used to live in DATA_DIR/fonts; move them into the library with the same ids so
+// existing drafts' "ahoy-font-<id>" stacks keep resolving.
+async function migrateLegacyFonts() {
+  const legacyDir = path.join(dataDir, 'fonts');
+  const legacyIndexPath = path.join(legacyDir, 'index.json');
+  let legacy;
+  try {
+    legacy = JSON.parse(await fs.readFile(legacyIndexPath, 'utf8'));
+  } catch {
+    return;
+  }
+  if (!Array.isArray(legacy)) return;
+  await fs.mkdir(libraryFilesDir, { recursive: true });
+  await libraryIndex.mutate(async (list) => {
+    for (const f of legacy) {
+      if (!f?.id || list.some((a) => a.id === f.id)) continue;
+      try {
+        await fs.rename(path.join(legacyDir, `${f.id}.${f.format}`), path.join(libraryFilesDir, `${f.id}.${f.format}`));
+        list.push({
+          id: f.id,
+          kind: 'font',
+          name: f.name || 'Font',
+          ext: f.format,
+          mime: MIME_BY_EXT[f.format] || 'application/octet-stream',
+          size: f.size,
+          createdAt: f.createdAt || new Date().toISOString(),
+        });
+      } catch (err) {
+        console.warn(`[ahoy] could not migrate font ${f.id}:`, err.message);
+      }
+    }
+  });
+  await fs.rename(legacyIndexPath, `${legacyIndexPath}.migrated`).catch(() => {});
+  console.log(`[ahoy] migrated ${legacy.length} font(s) into the library`);
+}
+
+await migrateLegacyFonts();
+await fs.rm(uploadTmpDir, { recursive: true, force: true }).catch(() => {});
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found.' });

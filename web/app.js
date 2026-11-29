@@ -80,7 +80,6 @@ const optionTabs = [...document.querySelectorAll('.optionTab')];
 const appNavTabs = [...document.querySelectorAll('.appNavTab')];
 const bumpsActions = $('#bumpsActions');
 const exportTitleEl = $('#exportTitle');
-const exportYearEl = $('#exportYear');
 const exportNameHint = $('#exportNameHint');
 const settingsOutputForm = $('#settingsOutputForm');
 const settingsOutputFolder = $('#settingsOutputFolder');
@@ -745,9 +744,7 @@ function currentYear() {
 
 function getExportName() {
   const title = (exportTitleEl?.value || '').trim() || 'Bump';
-  const y = Number.parseInt(exportYearEl?.value, 10);
-  const year = Number.isFinite(y) && y >= 1900 && y <= 9999 ? y : currentYear();
-  return { title, year };
+  return { title, year: currentYear() };
 }
 
 // Mirrors the server's cleanTitle so the browser download matches the saved file name.
@@ -763,11 +760,23 @@ function exportFileName({ title, year }) {
   return `${clean} (${year}).mp4`;
 }
 
+const EXPORT_DEST_BROWSER = 'Exports download to your browser.';
+const EXPORT_DEST_FOLDER = 'Exports are saved to the output folder only. Download a copy from Library → Exports.';
+
+function outputFolderActive() {
+  return !!(storage.isServer() && serverSettings?.outputFolder && serverSettings.outputRootAvailable);
+}
+
 function syncExportNameHint() {
+  const dest = outputFolderActive() ? EXPORT_DEST_FOLDER : EXPORT_DEST_BROWSER;
+  if (btnExport) btnExport.title = dest;
   if (!exportNameHint) return;
-  let msg = `Saves as "${exportFileName(getExportName())}" and lands in Library → Exports.`;
-  if (serverSettings?.outputFolder) msg += ` Also copied to ${serverSettings.outputFolder}.`;
-  exportNameHint.textContent = msg;
+  exportNameHint.textContent = `Saves as "${exportFileName(getExportName())}". ${dest}`;
+}
+
+function goToExports() {
+  setView('library');
+  document.querySelector('#libExportsSection')?.scrollIntoView({ block: 'start' });
 }
 
 function getSettingsForStorage() {
@@ -783,7 +792,6 @@ function getSettingsForStorage() {
     bgMute: !!bgMutePreviewEl?.checked,
     bgLoop: !!bgLoopEl?.checked,
     exportTitle: exportTitleEl?.value || '',
-    exportYear: exportYearEl?.value || '',
   };
 }
 
@@ -809,7 +817,6 @@ function applyOutputSettingsFromStorage(s) {
   if (resolutionSel && s.resolution) resolutionSel.value = s.resolution;
   if (fpsSel && s.fps) fpsSel.value = s.fps;
   if (exportTitleEl) exportTitleEl.value = s.exportTitle || '';
-  if (exportYearEl) exportYearEl.value = s.exportYear || '';
   syncExportNameHint();
 }
 
@@ -3039,7 +3046,6 @@ async function buildTemplateRecord(name) {
   const project = await serializeProject();
   const settings = { ...project.settings };
   delete settings.exportTitle;
-  delete settings.exportYear;
   return {
     kind: TEMPLATE_KIND,
     version: TEMPLATE_VERSION,
@@ -3850,13 +3856,14 @@ btnExport.addEventListener('click', async () => {
     const name = getExportName();
     let fileName = exportFileName(name);
     let savedNote = '';
+    let outputPath = null;
     try {
       setStatus('Saving to Exports...');
       const { export: saved, outputError } = await storage.saveExport(mp4, name);
       fileName = saved.fileName || fileName;
+      outputPath = saved.outputPath || null;
       savedNote = ' Saved to Library → Exports.';
-      if (saved.outputPath) savedNote += ` Also written to ${saved.outputPath}.`;
-      if (outputError) savedNote += ` Output folder: ${outputError}`;
+      if (outputError) savedNote += ` Output folder failed (${outputError}), so it was downloaded instead.`;
       if (currentView === 'library') libraryUi.renderExports();
     } catch (err) {
       console.warn('Could not save export', err);
@@ -3865,10 +3872,18 @@ btnExport.addEventListener('click', async () => {
 
     downloadLink.href = url;
     downloadLink.download = fileName;
-    downloadLink.click();
-
     setProgress(1);
-    setStatus(`Done: ${fileName}.${savedNote}`);
+    // With an output folder the server copy is the deliverable; only download when it wasn't written there.
+    if (outputPath) {
+      setStatus(`Done: saved ${fileName} to ${outputPath}. Download a copy from Library → Exports.`);
+      toast(`Saved ${fileName} to the output folder.`, {
+        ms: 9000,
+        action: { label: 'View in Exports', onClick: goToExports },
+      });
+    } else {
+      downloadLink.click();
+      setStatus(`Done: ${fileName}.${savedNote}`);
+    }
   } catch (err) {
     console.error(err);
     const msg = String(err?.message || err);
@@ -3889,9 +3904,7 @@ for (const el of [
   el.addEventListener('input',  () => { updateMeta(); refreshCanvasFromSettings(); scheduleSaveProject(); });
 }
 
-for (const el of [exportTitleEl, exportYearEl]) {
-  el?.addEventListener('input', () => { syncExportNameHint(); scheduleSaveProject(); });
-}
+exportTitleEl?.addEventListener('input', () => { syncExportNameHint(); scheduleSaveProject(); });
 
 resolutionSel?.addEventListener('change', () => {
   scaleFontSizeOnResolutionChange();
@@ -3956,12 +3969,12 @@ function setSettingsStatus(msg, { error = false } = {}) {
 function describeOutputSettings(s) {
   if (!s.outputRootAvailable) {
     return {
-      msg: `${s.outputRoot} is not mounted, so this is off. Add a volume such as "/path/to/plex/prerolls:${s.outputRoot}" to your compose file and recreate the container.`,
+      msg: `${s.outputRoot} is not mounted, so this is off. ${EXPORT_DEST_BROWSER} Add a volume such as "/path/to/plex/prerolls:${s.outputRoot}" to your compose file and recreate the container.`,
       error: !!s.outputFolder,
     };
   }
-  if (s.outputFolder) return { msg: `On. Each export is also written inside ${s.outputFolder}.` };
-  return { msg: `Off. Enter ${s.outputRoot} or a folder inside it (for example ${s.outputRoot}/prerolls).` };
+  if (s.outputFolder) return { msg: `On: ${s.outputFolder}. ${EXPORT_DEST_FOLDER}` };
+  return { msg: `Off. ${EXPORT_DEST_BROWSER} To save them on the server instead, enter ${s.outputRoot} or a folder inside it (for example ${s.outputRoot}/prerolls).` };
 }
 
 async function renderSettings() {
@@ -3973,7 +3986,7 @@ async function renderSettings() {
   if (!server) {
     settingsOutputFolder.value = '';
     settingsOutputFolder.placeholder = '/output/prerolls';
-    setSettingsStatus('Needs the ahoy server (Docker or the Node server). In this mode exports are kept in the browser and downloaded.');
+    setSettingsStatus(`Needs the ahoy server (Docker or the Node server). ${EXPORT_DEST_BROWSER} A copy is also kept in this browser under Library → Exports.`);
     return;
   }
   try {
@@ -4071,7 +4084,6 @@ async function initApp() {
   initTemplatesPanel();
   await refreshTemplatesUi();
   syncGlobalFontPickerFromValue();
-  if (exportYearEl) exportYearEl.placeholder = String(currentYear());
   if (storage.isServer()) {
     try { serverSettings = await storage.getServerSettings(); } catch {}
   }

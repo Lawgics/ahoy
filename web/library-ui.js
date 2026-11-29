@@ -44,13 +44,25 @@ function el(tag, attrs = {}, children = []) {
 }
 
 let toastTimer = null;
-export function toast(message, { error = false, ms = 4200 } = {}) {
+export function toast(message, { error = false, ms = 4200, action = null } = {}) {
   let node = $('#appToast');
   if (!node) {
     node = el('div', { id: 'appToast', class: 'appToast', role: 'status', 'aria-live': 'polite' });
     document.body.append(node);
   }
-  node.textContent = message;
+  node.replaceChildren(el('span', { class: 'appToastText', text: message }));
+  if (action) {
+    node.append(el('button', {
+      type: 'button',
+      class: 'btn small appToastAction',
+      text: action.label,
+      onclick: () => {
+        node.classList.remove('appToast-show');
+        action.onClick();
+      },
+    }));
+  }
+  node.classList.toggle('appToast-hasAction', !!action);
   node.classList.toggle('appToast-error', error);
   node.classList.add('appToast-show');
   clearTimeout(toastTimer);

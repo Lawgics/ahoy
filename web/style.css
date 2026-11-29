@@ -1129,13 +1129,15 @@ code{
   pointer-events:none;
 }
 .appToast-show{ opacity:1; transform:translate(-50%, 0); }
+.appToast-hasAction{ display:flex; align-items:center; gap:12px; }
+.appToast-hasAction.appToast-show{ pointer-events:auto; }
+.appToastAction{ flex-shrink:0; }
 .appToast-error{ border-color:rgba(255,120,120,.45); }
 @media (prefers-reduced-motion: reduce){
   .appToast{ transition:none; }
 }
 
 /* Output tab naming + Settings */
-.outputNameRow{ grid-template-columns:minmax(0, 1fr) 120px; }
 .outputNameHint{ margin:6px 0 14px; }
 .settingsSection{ max-width:760px; }
 .settingsLead{ margin:0 0 14px; }

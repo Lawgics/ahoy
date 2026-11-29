@@ -170,7 +170,7 @@ Template record (v2): `{ kind: 'ahoy-template', version: 2, name, cards, setting
 
 ## Exports + settings API
 
-- `POST /api/exports` (multipart `video`, `title`, `year`) → `201 { export, outputError }`. If an output folder is set, the MP4 is also copied (overwrite) to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`. The title is sanitized (`:` → ` - `, slashes → space, `<>"|?*` dropped); year defaults to the current year.
+- `POST /api/exports` (multipart `video`, `title`, `year`) → `201 { export, outputError }`. If an output folder is set, the MP4 is also copied to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`. It never overwrites: if that folder already exists it uses `<Title> 2 (<Year>)`, `<Title> 3 (<Year>)`, … (counter before the year so Plex still parses `Name (Year)`), and the export's `fileName` uses the chosen name. When the copy succeeds the editor skips the browser download and shows a toast linking to Library → Exports; if there is no output folder or the copy fails, it downloads as before. The title is sanitized (`:` → ` - `, slashes → space, `<>"|?*` dropped); the editor always sends the current year (there is no Year field; a stored `exportYear` in old drafts/templates is ignored), and the server falls back to its own current year if it's missing.
 - `GET /api/exports` → `{ exports: [{ id, title, year, fileName, size, createdAt, outputPath, url }] }`
 - `GET /api/exports/:id/file[?download]`, `DELETE /api/exports/:id` (output-folder copy is kept)
 - `GET /api/settings` → `{ settings: { outputFolder, outputRoot, outputRootAvailable } }`

@@ -225,17 +225,13 @@
 
       <div class="optionPanel" role="tabpanel" id="optionPanel-output" data-panel="output" aria-labelledby="optionTab-output" hidden>
         <div class="optionPanelNarrow">
-          <div class="grid2 outputNameRow">
+          <div class="outputNameRow">
             <label>
               Title
               <input id="exportTitle" type="text" maxlength="120" placeholder="Bump" autocomplete="off" />
             </label>
-            <label>
-              Year
-              <input id="exportYear" type="number" min="1900" max="9999" step="1" placeholder="" />
-            </label>
           </div>
-          <div class="hint outputNameHint" id="exportNameHint">Exports are named "Title (Year).mp4".</div>
+          <div class="hint outputNameHint" id="exportNameHint">Exports are named "Title (Year).mp4" using the current year.</div>
           <div class="grid2">
             <label>
               Resolution
@@ -323,8 +319,8 @@
     <section class="panel panelBottom settingsSection">
       <h2>Output folder</h2>
       <p class="hint settingsLead">
-        When set, every export is also saved to <code>&lt;folder&gt;/&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>,
-        for example a Plex prerolls folder.
+        When set, each export is saved to <code>&lt;folder&gt;/&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>
+        (for example a Plex prerolls folder) instead of downloading to your browser.
       </p>
       <form id="settingsOutputForm" class="settingsRow">
         <label class="settingsField">

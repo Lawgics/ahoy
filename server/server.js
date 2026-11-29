@@ -569,7 +569,25 @@ function cleanYear(raw) {
 }
 
 function exportFileTitle(e) {
-  return `${e.title} (${e.year})`;
+  return e.fileTitle || `${e.title} (${e.year})`;
+}
+
+// Plex reads "Name (Year)" with the year last, so the counter goes inside the
+// title ("Name 2 (Year)") rather than after the year, where Plex would ignore it
+// and treat the copies as one movie.
+async function claimOutputDir(folder, title, year) {
+  await fs.mkdir(folder, { recursive: true });
+  for (let n = 1; n < 1000; n++) {
+    const fileTitle = n === 1 ? `${title} (${year})` : `${title} ${n} (${year})`;
+    const dir = path.join(folder, fileTitle);
+    try {
+      await fs.mkdir(dir);
+      return { dir, fileTitle };
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+  }
+  throw new Error('Too many exports with this name.');
 }
 
 function publicExport(e) {
@@ -609,10 +627,15 @@ app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, r
         outputError = error || `${outputRoot} is not mounted.`;
       } else {
         try {
-          const dir = path.join(folder, exportFileTitle(entry));
-          await fs.mkdir(dir, { recursive: true });
-          const target = path.join(dir, `${exportFileTitle(entry)}.mp4`);
-          await fs.copyFile(stored, target);
+          const { dir, fileTitle } = await claimOutputDir(folder, entry.title, entry.year);
+          const target = path.join(dir, `${fileTitle}.mp4`);
+          try {
+            await fs.copyFile(stored, target, fsConstants.COPYFILE_EXCL);
+          } catch (err) {
+            await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+            throw err;
+          }
+          entry.fileTitle = fileTitle;
           entry.outputPath = target;
         } catch (err) {
           console.error(err);

@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-ASSETS = Path("/home/mars/projects/ahoy-bump-maker/web/assets")
+ASSETS = Path(__file__).resolve().parent.parent / "web" / "assets"
 FONT = "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
 
 LOGO = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 40" width="160" height="40" role="img" aria-label="[ahoy]">

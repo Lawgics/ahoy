@@ -16,18 +16,27 @@
     </div>
 
     <nav class="appNav" role="tablist" aria-label="Sections">
-      <button type="button" class="appNavTab" role="tab" data-view="bumps" aria-controls="view-bumps">Bumps</button>
-      <button type="button" class="appNavTab" role="tab" data-view="library" aria-controls="view-library">Library</button>
-      <button type="button" class="appNavTab" role="tab" data-view="collection" aria-controls="view-collection">Collection</button>
-      <button type="button" class="appNavTab" role="tab" data-view="settings" aria-controls="view-settings">Settings</button>
+      <button type="button" class="appNavTab" role="tab" data-view="bumps" aria-controls="view-bumps"
+        data-help="Open the bump editor: cards, preview, text style, background, audio and export.">Bumps</button>
+      <button type="button" class="appNavTab" role="tab" data-view="library" aria-controls="view-library"
+        data-help="Open the Library: every image, video, audio file, font, template and export you've saved.">Library</button>
+      <button type="button" class="appNavTab" role="tab" data-view="collection" aria-controls="view-collection"
+        data-help="Coming soon: your Plex collection and the bumps made for it.">Collection</button>
+      <button type="button" class="appNavTab" role="tab" data-view="settings" aria-controls="view-settings"
+        data-help="Open Settings: where ahoy stores your work, your brand, and upcoming integrations.">Settings</button>
     </nav>
 
     <div class="actions" id="bumpsActions">
-      <button id="btnPreview" class="btn">Preview</button>
-      <button id="btnStop" class="btn secondary" disabled>Stop</button>
-      <button type="button" id="btnTemplates" class="btn secondary" aria-expanded="false" aria-controls="templatesPanel">Templates</button>
-      <button id="btnClearAll" class="btn secondary">Clear all</button>
-      <button id="btnExport" class="btn primary">Export MP4</button>
+      <button id="btnPreview" class="btn"
+        data-help="Play the whole bump in the preview, with music. Use it to check timing before you export.">Preview</button>
+      <button id="btnStop" class="btn secondary" disabled
+        data-help="Stop the preview and go back to editing the selected card.">Stop</button>
+      <button type="button" id="btnTemplates" class="btn secondary" aria-expanded="false" aria-controls="templatesPanel"
+        data-help="Show or hide the Templates panel, where you save and load reusable decks.">Templates</button>
+      <button id="btnClearAll" class="btn secondary"
+        data-help="Start a new bump: removes all cards, audio and background (asks first). If you've set a brand, its colors and font are applied.">Clear all</button>
+      <button id="btnExport" class="btn primary"
+        data-help="Render the bump to an MP4 named from Output → Title.">Export MP4</button>
     </div>
   </header>
 
@@ -35,25 +44,30 @@
   <div id="templatesPanel" class="box templatesBox templatesPanelTop" hidden>
     <div class="templatesPanelHeader">
       <h2>Templates</h2>
-      <p class="hint templatesHint">Save a reusable deck — greeting, logo, sign-off, music, and more. Load one to start a new announcement. Manage all templates in the Library.</p>
+      <p class="sectionSummary templatesHint">Save a reusable deck — greeting, logo, sign-off, music, and more. Load one to start a new announcement. Manage all templates in the Library.</p>
     </div>
     <div class="templatesRow">
       <label class="templatesSelectLabel">
         Saved template
-        <select id="templateSelect">
+        <select id="templateSelect" data-help="Pick a saved template to load, delete or export.">
           <option value="">No templates saved</option>
         </select>
       </label>
       <div class="templatesActions">
-        <button type="button" id="btnLoadTemplate" class="btn small secondary" disabled>Load</button>
-        <button type="button" id="btnSaveTemplate" class="btn small">Save as…</button>
-        <button type="button" id="btnDeleteTemplate" class="btn small secondary" disabled>Delete</button>
+        <button type="button" id="btnLoadTemplate" class="btn small secondary" disabled
+          data-help="Replace the current bump with the selected template's cards, style, music and background.">Load</button>
+        <button type="button" id="btnSaveTemplate" class="btn small"
+          data-help="Save the current cards, style, music and background as a reusable template. You'll be asked for a name.">Save as…</button>
+        <button type="button" id="btnDeleteTemplate" class="btn small secondary" disabled
+          data-help="Delete the selected template (asks first). Library files it uses are kept.">Delete</button>
       </div>
     </div>
     <div class="templatesFileRow">
-      <button type="button" id="btnExportTemplate" class="btn small secondary linkish" disabled>Export template</button>
+      <button type="button" id="btnExportTemplate" class="btn small secondary linkish" disabled
+        data-help="Download the selected template as one .ahoy.json file, with its media and fonts, to back it up or move it to another ahoy.">Export template</button>
       <span class="templatesSep">·</span>
-      <button type="button" id="btnImportTemplate" class="btn small secondary linkish">Import template</button>
+      <button type="button" id="btnImportTemplate" class="btn small secondary linkish"
+        data-help="Add a template from an .ahoy.json file. Its media and fonts are added to the Library.">Import template</button>
       <input id="templateImportFile" type="file" accept=".json,.ahoy,.ahoy.json,application/json" hidden />
     </div>
   </div>
@@ -64,16 +78,20 @@
       <div class="stageHeader">
         <div class="stageTitleRow">
           <div class="stageTitle" id="stageTitle">Preview</div>
-          <button type="button" id="btnBackToEditor" class="btn small secondary" hidden>Back to editor</button>
+          <button type="button" id="btnBackToEditor" class="btn small secondary" hidden
+            data-help="Close the finished video and go back to editing your cards.">Back to editor</button>
         </div>
         <div class="stageMeta"><span id="metaDuration">0.00s</span></div>
       </div>
+      <p class="sectionSummary stageSummary">Shows the selected card as it will export. Drag text or images to place them; double-click text to edit it.</p>
 
       <div class="mediaFrame">
         <div class="previewStack">
           <div class="canvasWrap canvasWrapTop" id="previewFrame">
-            <canvas id="canvas" width="1920" height="1080"></canvas>
-            <video id="resultVideo" controls style="display:none;"></video>
+            <canvas id="canvas" width="1920" height="1080" tabindex="0"
+              data-help="Preview of the selected card. Drag the gold box to move text, drag or resize the blue box to place the image, and double-click text to edit it."></canvas>
+            <video id="resultVideo" controls style="display:none;"
+              data-help="Your finished export. Play it here, then use Back to editor to keep working."></video>
             <a id="downloadLink" download="bump.mp4" style="display:none;">Download</a>
           </div>
 
@@ -92,15 +110,18 @@
       <div class="cardsHeaderRow">
         <h2>Cards</h2>
         <div class="row">
-          <button id="btnAdd" class="btn small">+ Add card</button>
-          <button type="button" id="btnLoadExample" class="btn small secondary">Load example</button>
-          <button type="button" id="btnClear" class="btn small secondary">Clear</button>
+          <button id="btnAdd" class="btn small"
+            data-help="Add a card at the end of the bump. Each card is one screen of text, an image, or both.">+ Add card</button>
+          <button type="button" id="btnLoadExample" class="btn small secondary"
+            data-help="Replace the cards with an example announcement (asks first). Uses your brand logo and sign-off name if you've set them.">Load example</button>
+          <button type="button" id="btnClear" class="btn small secondary"
+            data-help="Remove all cards (asks first). Audio, background and styles stay.">Clear</button>
         </div>
       </div>
 
-      <div class="hint cardsHint">
-        Click a card to expand and edit it; click outside or press Esc to collapse. Double-click text in the preview to edit it there. Drag the grip to reorder cards.
-      </div>
+      <p class="sectionSummary cardsHint">
+        The screens of your bump, in order. Click a card to expand and edit it; click outside or press Esc to collapse. Double-click text in the preview to edit it there. Drag the grip to reorder cards.
+      </p>
 
       <div id="cards"></div>
     </section>
@@ -108,69 +129,90 @@
     <!-- OPTIONS -->
     <section class="panel panelBottom optionsPanel">
       <div class="optionTabs" role="tablist" aria-label="Options">
-        <button type="button" class="optionTab" role="tab" id="optionTab-text" data-tab="text" aria-controls="optionPanel-text">Text style</button>
-        <button type="button" class="optionTab" role="tab" id="optionTab-background" data-tab="background" aria-controls="optionPanel-background">Background<span class="optionTabDot" data-dot="background" hidden></span></button>
-        <button type="button" class="optionTab" role="tab" id="optionTab-audio" data-tab="audio" aria-controls="optionPanel-audio">Audio<span class="optionTabDot" data-dot="audio" hidden></span></button>
-        <button type="button" class="optionTab" role="tab" id="optionTab-output" data-tab="output" aria-controls="optionPanel-output">Output</button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-text" data-tab="text" aria-controls="optionPanel-text"
+          data-help="Default font, size, color and effects for every card.">Text style</button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-background" data-tab="background" aria-controls="optionPanel-background"
+          data-help="Background color, and an optional image or video behind every card.">Background<span class="optionTabDot" data-dot="background" hidden></span></button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-audio" data-tab="audio" aria-controls="optionPanel-audio"
+          data-help="Music or sound that plays during the whole bump.">Audio<span class="optionTabDot" data-dot="audio" hidden></span></button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-output" data-tab="output" aria-controls="optionPanel-output"
+          data-help="File name, resolution and frame rate of the exported MP4.">Output</button>
       </div>
 
       <div class="optionPanel" role="tabpanel" id="optionPanel-text" data-panel="text" aria-labelledby="optionTab-text">
-        <div class="optionPanelGrid">
-          <div>
+        <div class="optionPanelHead">
+          <p class="sectionSummary">Set the default font, size and color for all cards; override the font and size within each card.</p>
+          <button type="button" id="btnApplyBrand" class="btn small secondary"
+            data-help="Set this bump's font, text color and background color to your brand (Settings → Brand). Cards and media aren't changed.">Apply brand</button>
+        </div>
+        <div class="textStyleGrid">
+          <div class="textStyleMain">
             <div class="grid2">
               <label>
                 Font family
-                <select id="fontFamilyPreset"></select>
+                <select id="fontFamilyPreset"
+                  data-help="Default font for every card, shown in its own typeface. Fonts you've added appear under &quot;Your fonts&quot;. Cards with a font override keep theirs."></select>
               </label>
 
               <label>
                 Font size (px)
-                <input id="fontSize" type="number" min="12" max="200" value="96" />
-              </label>
-
-              <input id="fontFamily" type="hidden" value="Helvetica Neue, Arial, sans-serif" />
-
-              <div id="fontPreview" class="fontPreview" aria-hidden="true">Ahoy.</div>
-
-              <label class="check">
-                <input id="enableFade" type="checkbox" />
-                <span>Quick fade (0.18s)</span>
-              </label>
-
-              <label class="check">
-                <input id="enableGrain" type="checkbox" />
-                <span>Light grain</span>
+                <input id="fontSize" type="number" min="12" max="200" value="96"
+                  data-help="Default text size in pixels at the current resolution. Long lines shrink automatically to fit. Cards with a size override keep theirs." />
               </label>
             </div>
-            <div class="hint">
-              Default text style for cards. Pick a font above (shown in its own typeface), or add your own; fonts in the Library appear under "Your fonts".
-              Override font or size on individual cards. Fade applies when cards appear. Grain is a light texture over the full frame.
+
+            <input id="fontFamily" type="hidden" value="Helvetica Neue, Arial, sans-serif" />
+
+            <div class="userFonts">
+              <button type="button" id="btnUploadFont" class="btn small secondary" aria-haspopup="menu"
+                data-help="Add a TTF, OTF, WOFF or WOFF2 font (up to 10 MB) from your computer or the Library, and use it as the default font.">Add font</button>
+              <ul id="userFontList" class="userFontList" hidden></ul>
             </div>
+
+            <div id="fontPreview" class="fontPreview" aria-hidden="true">Ahoy.</div>
+
+            <label class="colorField">
+              Text color
+              <input id="textColor" type="color" value="#ffffff"
+                data-help="Color of the text on every card, in the preview and the export. New bumps start with your brand text color." />
+            </label>
           </div>
 
-          <div class="userFonts">
-            <div class="userFontsHeader">
-              <button type="button" id="btnUploadFont" class="btn small secondary" aria-haspopup="menu">Add font</button>
-              <span id="userFontsHint" class="hint">TTF, OTF, WOFF or WOFF2, up to 10 MB.</span>
-            </div>
-            <ul id="userFontList" class="userFontList" hidden></ul>
+          <div class="textStyleEffects" role="group" aria-labelledby="textEffectsTitle">
+            <h3 id="textEffectsTitle" class="optionGroupTitle">Effects</h3>
+            <label class="check">
+              <input id="enableFade" type="checkbox"
+                data-help="Fade each card's text and image in quickly (0.18 s) instead of cutting straight in." />
+              <span>Quick fade (0.18s)</span>
+            </label>
+
+            <label class="check">
+              <input id="enableGrain" type="checkbox"
+                data-help="Add a light film-grain texture over the whole frame, in the preview and the export." />
+              <span>Light grain</span>
+            </label>
           </div>
         </div>
       </div>
 
       <div class="optionPanel" role="tabpanel" id="optionPanel-background" data-panel="background" aria-labelledby="optionTab-background" hidden>
+        <p class="sectionSummary">What's behind your cards: a solid color, with an optional image or video on top.</p>
         <div class="optionPanelGrid">
           <div>
+            <label class="colorField">
+              Background color
+              <input id="bgColor" type="color" value="#000000"
+                data-help="Solid color behind the cards. It shows wherever there's no background image or video, and tints the image or video when Opacity is above 0%." />
+            </label>
             <div class="mediaUploadRow">
-              <button type="button" id="btnBrowseBg" class="btn small secondary" aria-haspopup="menu">Choose file</button>
+              <button type="button" id="btnBrowseBg" class="btn small secondary" aria-haspopup="menu"
+                data-help="Choose a full-frame background image or video, from your computer or the Library.">Choose file</button>
               <span id="bgFileName" class="mediaFileName">No background</span>
-              <button type="button" id="btnClearBg" class="btn small secondary" hidden>Clear</button>
+              <button type="button" id="btnClearBg" class="btn small secondary" hidden
+                data-help="Remove the background image or video from this bump. The file stays in the Library.">Clear</button>
             </div>
             <div id="bgPreviewWrap" class="mediaPreviewWrap" hidden>
               <img id="bgImagePreview" class="mediaPreview" alt="" />
-            </div>
-            <div class="hint">
-              Optional. Add an image or video from your computer or the Library for the full-frame background behind your cards.
             </div>
           </div>
 
@@ -178,7 +220,8 @@
             <div class="grid2">
               <label>
                 Fit
-                <select id="bgFit">
+                <select id="bgFit"
+                  data-help="Cover fills the frame and may crop the edges. Contain shows the whole image or video, with the background color around it.">
                   <option value="cover" selected>Cover</option>
                   <option value="contain">Contain</option>
                 </select>
@@ -186,19 +229,22 @@
 
               <label>
                 Opacity (0–100%)
-                <input id="bgDim" type="number" min="0" max="100" value="0" />
+                <input id="bgDim" type="number" min="0" max="100" value="0"
+                  data-help="How much the background color covers the image or video, to keep text readable: 0% shows it fully, 100% hides it." />
               </label>
             </div>
 
             <div id="bgVideoOptions" style="display:none; margin-top:10px;">
               <div class="grid2">
                 <label class="check">
-                  <input id="bgMutePreview" type="checkbox" checked />
+                  <input id="bgMutePreview" type="checkbox" checked
+                    data-help="Silence the background video's own sound. Your Audio track still plays." />
                   <span>Mute background video sound</span>
                 </label>
 
                 <label class="check">
-                  <input id="bgLoop" type="checkbox" checked />
+                  <input id="bgLoop" type="checkbox" checked
+                    data-help="Restart the background video when it ends, if the bump is longer than the video." />
                   <span>Loop background video</span>
                 </label>
               </div>
@@ -208,34 +254,37 @@
       </div>
 
       <div class="optionPanel" role="tabpanel" id="optionPanel-audio" data-panel="audio" aria-labelledby="optionTab-audio" hidden>
+        <p class="sectionSummary">Optional music or sound that plays from the first card to the last.</p>
         <div class="optionPanelNarrow">
           <div class="mediaUploadRow">
-            <button type="button" id="btnBrowseAudio" class="btn small secondary" aria-haspopup="menu">Choose audio</button>
+            <button type="button" id="btnBrowseAudio" class="btn small secondary" aria-haspopup="menu"
+              data-help="Choose a song or sound from your computer or the Library. It plays in Preview and is mixed into the export.">Choose audio</button>
             <span id="audioFileName" class="mediaFileName">No audio</span>
-            <button type="button" id="btnClearAudio" class="btn small secondary" hidden>Clear</button>
+            <button type="button" id="btnClearAudio" class="btn small secondary" hidden
+              data-help="Remove the audio from this bump. The file stays in the Library.">Clear</button>
           </div>
           <div id="audioLoadedBlock" class="audioLoadedBlock" hidden>
-            <audio id="audioPlayer" controls></audio>
-          </div>
-          <div class="hint">
-            Optional. Add a song or beat from your computer or the Library. Plays during Preview and is included in Export.
+            <audio id="audioPlayer" controls data-help="Listen to the chosen audio on its own."></audio>
           </div>
         </div>
       </div>
 
       <div class="optionPanel" role="tabpanel" id="optionPanel-output" data-panel="output" aria-labelledby="optionTab-output" hidden>
+        <p class="sectionSummary">Name, size and smoothness of the exported MP4. Resolution applies to the preview too, and text, backgrounds and images scale with it.</p>
         <div class="optionPanelNarrow">
           <div class="outputNameRow">
             <label>
               Title
-              <input id="exportTitle" type="text" maxlength="120" placeholder="Bump" autocomplete="off" />
+              <input id="exportTitle" type="text" maxlength="120" placeholder="Bump" autocomplete="off"
+                data-help="Name of the exported file (and its folder in the output folder): &quot;Title (Year).mp4&quot; with the current year. Characters not allowed in file names are replaced." />
             </label>
           </div>
           <div class="hint outputNameHint" id="exportNameHint">Exports are named "Title (Year).mp4" using the current year.</div>
           <div class="grid2">
             <label>
               Resolution
-              <select id="resolution">
+              <select id="resolution"
+                data-help="Video size. 1080p looks best on TVs; smaller sizes export faster and make smaller files. Font sizes scale with it.">
                 <option value="1920x1080" selected>1920×1080 (1080p)</option>
                 <option value="1280x720">1280×720 (720p)</option>
                 <option value="854x480">854×480 (480p)</option>
@@ -244,16 +293,13 @@
 
             <label>
               FPS
-              <select id="fps">
+              <select id="fps"
+                data-help="Frames per second. 30 is standard; 60 makes motion such as bouncing text smoother but takes longer to export.">
                 <option value="24">24</option>
                 <option value="30" selected>30</option>
                 <option value="60">60</option>
               </select>
             </label>
-          </div>
-          <div class="hint">
-            Sets preview and export size for the whole bump. Font size scales automatically when
-            you change resolution. Backgrounds and card images scale with the canvas.
           </div>
         </div>
       </div>
@@ -266,16 +312,18 @@
       <div class="libHeader">
         <h2>Media</h2>
         <div class="libFilters" role="group" aria-label="Filter media">
-          <button type="button" class="libChip libChip-active" data-filter="">All</button>
-          <button type="button" class="libChip" data-filter="image">Images</button>
-          <button type="button" class="libChip" data-filter="video">Video</button>
-          <button type="button" class="libChip" data-filter="audio">Audio</button>
-          <button type="button" class="libChip" data-filter="font">Fonts</button>
+          <button type="button" class="libChip libChip-active" data-filter="" data-help="Show every file in the Library.">All</button>
+          <button type="button" class="libChip" data-filter="image" data-help="Show only images and logos.">Images</button>
+          <button type="button" class="libChip" data-filter="video" data-help="Show only videos.">Video</button>
+          <button type="button" class="libChip" data-filter="audio" data-help="Show only audio files.">Audio</button>
+          <button type="button" class="libChip" data-filter="font" data-help="Show only fonts.">Fonts</button>
         </div>
-        <button type="button" id="btnLibUpload" class="btn small">Upload files</button>
+        <button type="button" id="btnLibUpload" class="btn small"
+          data-help="Add files from your computer. You can also drag and drop files onto the area below.">Upload files</button>
         <input id="libUploadFile" type="file" multiple hidden />
       </div>
-      <p class="hint libHint" id="libStorageHint"></p>
+      <p class="sectionSummary">Every image, video, audio file and font you've added, including files added while editing bumps, ready to reuse.</p>
+      <p class="hint libHint" id="libStorageHint" role="status"></p>
       <div id="libDrop" class="libDrop">
         <div id="libGrid" class="libGrid"></div>
         <div id="libEmpty" class="libEmpty" hidden>
@@ -289,11 +337,14 @@
     <section class="panel panelBottom libSection" id="libTemplatesSection">
       <div class="libHeader">
         <h2>Templates</h2>
-        <button type="button" id="btnLibImportTemplate" class="btn small secondary">Import template</button>
+        <button type="button" id="btnLibImportTemplate" class="btn small secondary"
+          data-help="Add a template from an .ahoy.json file. Its media and fonts are added to the Library.">Import template</button>
       </div>
+      <p class="sectionSummary">Reusable decks you've saved. Load one into Bumps, or export it to back it up or share it.</p>
       <div id="libTemplateMigrate" class="libNotice" hidden>
         <span id="libTemplateMigrateText"></span>
-        <button type="button" id="btnLibMigrateTemplates" class="btn small">Import to server</button>
+        <button type="button" id="btnLibMigrateTemplates" class="btn small"
+          data-help="Copy the templates saved only in this browser to the ahoy server, so they show up on every device.">Import to server</button>
       </div>
       <ul id="libTemplates" class="libList"></ul>
       <p id="libTemplatesEmpty" class="hint" hidden>No templates yet. Use Templates → Save as… in Bumps.</p>
@@ -303,6 +354,7 @@
       <div class="libHeader">
         <h2>Exports</h2>
       </div>
+      <p class="sectionSummary">Every bump you've exported and where it went. Download a copy any time.</p>
       <ul id="libExports" class="libList"></ul>
       <p id="libExportsEmpty" class="hint" hidden>Exported bumps show up here.</p>
     </section>
@@ -311,58 +363,229 @@
   <main id="view-collection" class="appView appPage" data-view="collection" role="tabpanel" hidden>
     <section class="panel panelBottom placeholderPanel">
       <h2>Collection</h2>
-      <p class="hint">Coming soon: browse your Plex collection and the bumps made for it.</p>
+      <p class="sectionSummary">Coming soon: browse your Plex collection and the bumps made for it.</p>
     </section>
   </main>
 
   <main id="view-settings" class="appView appPage" data-view="settings" role="tabpanel" hidden>
-    <section class="panel panelBottom settingsSection">
-      <h2>Output folder</h2>
-      <p class="hint settingsLead">
-        <strong>Off:</strong> exports download to your browser.
-        <strong>On:</strong> exports are saved to the folder below (for example a folder mounted from your server or Plex library) instead of downloading,
-        as <code>&lt;folder&gt;/&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>. Either way a copy is kept under Library → Exports.
-      </p>
-      <label class="settingsSwitch">
-        <input id="settingsOutputEnabled" type="checkbox" role="switch" />
-        <span class="settingsSwitchTrack" aria-hidden="true"></span>
-        <span class="settingsSwitchLabel">Save exports to the output folder: <strong id="settingsOutputEnabledText">Off</strong></span>
-      </label>
-      <form id="settingsOutputForm" class="settingsRow">
-        <label class="settingsField">
-          Folder path
-          <input id="settingsOutputFolder" type="text" autocomplete="off" spellcheck="false" aria-describedby="settingsOutputRequired" />
-        </label>
-        <div class="settingsActions">
-          <button type="submit" id="btnSaveOutputFolder" class="btn small">Save</button>
-          <button type="button" id="btnTestOutputFolder" class="btn small secondary">Test</button>
+    <section class="panel panelBottom settingsSection" id="storageSection">
+      <div class="settingsHeader">
+        <h2>Ahoy server</h2>
+      </div>
+      <p class="sectionSummary">Where ahoy keeps your work. It's detected automatically: with the ahoy server everything is stored in one place for every browser and device; without it, it stays in this browser.
+        <a href="https://github.com/Lawgics/ahoy-bump-maker#ways-to-run-ahoy" target="_blank" rel="noopener"
+          data-help="Open the README's &quot;Ways to run ahoy&quot;: Docker, the Node server, or a plain web server, with setup steps for Windows, Mac and Linux (new tab).">Ways to run ahoy</a></p>
+      <div id="storageBody">
+        <p id="storageStatus" class="storageStatus" role="status"></p>
+        <div class="storageModes">
+          <div class="storageMode" id="storageModeBrowser" data-mode="browser">
+            <h3>Browser only <span class="storageCurrent" hidden>Current</span></h3>
+            <ul>
+              <li>Drafts, Library, templates and fonts live in this browser.</li>
+              <li>Exports download to your computer, and so do templates when you export them.</li>
+            </ul>
+            <p class="storageWarning"><strong>Clearing site data, using a private window, or switching browsers or devices loses everything.</strong> Download your templates (Library → Templates → Export) as backups.</p>
+          </div>
+          <div class="storageMode" id="storageModeServer" data-mode="server">
+            <h3>Ahoy server <span class="storageCurrent" hidden>Current</span></h3>
+            <ul>
+              <li>Library, templates and exports are stored on the server and shared across browsers and devices.</li>
+              <li>Exports can be saved straight to a folder on the server.</li>
+            </ul>
+            <p class="storageSetup" id="storageServerSetup">Set it up with
+              <a href="https://github.com/Lawgics/ahoy-bump-maker#docker" target="_blank" rel="noopener"
+                data-help="Open the README's Docker setup: compose file, data volume and output folder mount, for Windows, Mac and Linux (new tab).">Docker</a> or the
+              <a href="https://github.com/Lawgics/ahoy-bump-maker#node-server" target="_blank" rel="noopener"
+                data-help="Open the README's Node server setup: install Node and ffmpeg, npm install, environment variables and start, for Windows, Mac and Linux (new tab).">Node server</a>.</p>
+          </div>
         </div>
-      </form>
-      <p id="settingsOutputRequired" class="hint settingsStatus-error" hidden>Folder path is required</p>
-      <p id="settingsOutputTest" class="hint" hidden></p>
-      <p id="settingsOutputStatus" class="hint"></p>
+
+        <section class="settingsSubsection" id="outputSection" hidden>
+          <h3>Output folder</h3>
+          <div id="settingsOutputBody">
+            <p class="sectionSummary">Save exports straight to a folder on the server, as <code>&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>, instead of downloading them.</p>
+            <form id="settingsOutputForm" class="settingsRow">
+              <label class="settingsField">
+                Folder path
+                <input id="settingsOutputFolder" type="text" autocomplete="off" spellcheck="false" aria-describedby="settingsOutputRequired"
+                  data-help="The folder as the ahoy server sees it: /output (or a folder inside it) in Docker, or a folder inside OUTPUT_DIR with the Node server. A relative path such as &quot;bumps&quot; is placed inside it. A copy of every export is still kept under Library → Exports." />
+              </label>
+              <div class="settingsActions">
+                <button type="submit" id="btnSaveOutputFolder" class="btn small"
+                  data-help="Check the folder and save it. Exports go there while the switch is on.">Save</button>
+                <button type="button" id="btnTestOutputFolder" class="btn small secondary"
+                  data-help="Check the folder is inside the server's output folder, exists or can be created, and is writable, without saving anything.">Test</button>
+              </div>
+            </form>
+            <p id="settingsOutputRequired" class="hint settingsStatus-error" hidden>Folder path is required</p>
+            <p id="settingsOutputTest" class="hint" hidden></p>
+            <div class="settingsSwitchRow">
+              <label class="settingsSwitch">
+                <input id="settingsOutputEnabled" type="checkbox" role="switch" aria-describedby="settingsOutputStatus"
+                  data-help="Turn on to save exports to the folder above instead of downloading them. Off: exports download to your browser." />
+                <span class="settingsSwitchTrack" aria-hidden="true"></span>
+                <span class="settingsSwitchLabel">Save exports to the folder</span>
+              </label>
+              <p id="settingsOutputStatus" class="hint settingsStatusLabel" role="status"></p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="panel panelBottom settingsSection" id="brandSection">
+      <div class="settingsHeader">
+        <h2>Brand</h2>
+        <button type="button" id="btnRunSetup" class="btn small secondary"
+          data-help="Open the first-time setup again, to walk through storage and your brand step by step.">Run setup</button>
+      </div>
+      <p class="sectionSummary">Your server's identity: name, logo, colors, font and sign-off. New bumps start with these colors and font, and they'll be used for posters and the collection (never for this app). Changes save automatically.</p>
+      <p id="brandStatus" class="hint brandStatus" aria-live="polite"></p>
+
+      <div class="brandGroup" id="brandGroupIdentity">
+        <h3>Server</h3>
+        <div class="grid2">
+          <label>
+            Server name
+            <input id="brandServerName" type="text" maxlength="80" autocomplete="off" placeholder="e.g. The Pirate Ship"
+              data-help="Your Plex server's name, e.g. &quot;The Pirate Ship&quot;. It fills {server} in the collection title." />
+          </label>
+          <label>
+            Collection title
+            <input id="brandCollectionTitle" type="text" maxlength="120" autocomplete="off" placeholder="Welcome to {server}"
+              data-help="Title for your announcements collection. {server} is replaced with the server name. Leave blank for &quot;Welcome to {server}&quot;." />
+          </label>
+        </div>
+        <p class="hint">Shows as: <strong id="brandCollectionPreview"></strong></p>
+      </div>
+
+      <div class="brandGroup" id="brandGroupLook">
+        <h3>Logo and colors</h3>
+        <div class="brandLogoRow">
+          <div class="brandLogoBox" id="brandLogoBox"><span class="hint">No logo</span></div>
+          <div class="brandLogoInfo">
+            <div id="brandLogoName" class="mediaFileName">No logo or mascot</div>
+            <div class="row">
+              <button type="button" id="btnBrandLogo" class="btn small secondary" aria-haspopup="menu"
+                data-help="Choose your logo or mascot, from your computer or the Library. Its colors are used to suggest a palette.">Choose logo</button>
+              <button type="button" id="btnBrandLogoClear" class="btn small secondary" hidden
+                data-help="Remove the logo from your brand. The file stays in the Library, and your colors stay as they are.">Remove</button>
+            </div>
+          </div>
+        </div>
+        <div class="brandPaletteRow">
+          <span class="hint">From your logo:</span>
+          <div id="brandPalette" class="brandPalette"></div>
+          <span id="brandPaletteEmpty" class="hint">Choose a logo to pick colors from it.</span>
+        </div>
+        <div class="brandColors">
+          <label class="colorField">
+            Background
+            <input id="brandColorBackground" type="color" value="#000000"
+              data-help="Background color for new bumps and posters. Click a logo swatch to use one of its colors." />
+          </label>
+          <label class="colorField">
+            Text
+            <input id="brandColorText" type="color" value="#ffffff"
+              data-help="Text color for new bumps and posters. Pick one that reads clearly on the background." />
+          </label>
+          <label class="colorField">
+            Accent
+            <input id="brandColorAccent" type="color" value="#ffffff"
+              data-help="Highlight color for posters and upcoming designs. Not used in bumps yet." />
+          </label>
+          <button type="button" id="btnBrandColorsReset" class="btn small secondary"
+            data-help="Go back to the colors picked from your logo, undoing your manual changes.">Reset to logo colors</button>
+        </div>
+      </div>
+
+      <div class="brandGroup" id="brandGroupType">
+        <h3>Font and sign-off</h3>
+        <div class="grid2">
+          <label>
+            Default font
+            <select id="brandFont"
+              data-help="Font for new bumps. Includes fonts you've added; Add font brings in a new one."></select>
+          </label>
+          <div class="brandFontActions">
+            <button type="button" id="btnBrandAddFont" class="btn small secondary" aria-haspopup="menu"
+              data-help="Add a font file from your computer or the Library, and use it as your brand font.">Add font</button>
+          </div>
+          <label>
+            Sign-off name
+            <input id="brandSignOffName" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Captain Petra"
+              data-help="The name you sign your announcements with, e.g. &quot;Captain Petra&quot;. Load example puts it on the last card (&quot;Captain Petra&quot; if left blank), and posters will use it later." />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel panelBottom settingsSection settingsComingSoon" id="plexSection">
+      <div class="settingsHeader">
+        <h2>Plex</h2>
+        <span class="comingSoonBadge">Coming soon</span>
+      </div>
+      <p class="sectionSummary">Connect to your Plex server to publish bumps as pre-rolls and keep your announcements collection up to date, without copying files or paths by hand.</p>
+    </section>
+
+    <section class="panel panelBottom settingsSection settingsComingSoon" id="tautulliSection">
+      <div class="settingsHeader">
+        <h2>Tautulli</h2>
+        <span class="comingSoonBadge">Coming soon</span>
+      </div>
+      <p class="sectionSummary">Connect Tautulli to see who has watched each announcement, so you can re-run bumps for people who missed them.</p>
     </section>
   </main>
+
+  <div id="setupWizard" class="confirmDialog" hidden>
+    <div class="confirmDialog__backdrop"></div>
+    <div class="confirmDialog__panel setupPanel" role="dialog" aria-modal="true" aria-labelledby="setupTitle" aria-describedby="setupSummary">
+      <div class="setupHeader">
+        <div>
+          <div id="setupStepCount" class="hint setupStepCount"></div>
+          <div id="setupTitle" class="confirmDialog__title" tabindex="-1"></div>
+        </div>
+        <button type="button" id="setupSkip" class="btn small secondary linkish"
+          data-help="Close setup without finishing. Everything you've entered so far is kept; reopen it any time from Settings → Run setup.">Skip setup</button>
+      </div>
+      <p id="setupSummary" class="sectionSummary"></p>
+      <div id="setupBody" class="setupBody"></div>
+      <p class="hint setupTip">Tip: hover over, tab to, or press and hold any control to see what it does.</p>
+      <div class="confirmDialog__actions">
+        <button type="button" id="setupBack" class="btn secondary small"
+          data-help="Go back to the previous step.">Back</button>
+        <button type="button" id="setupNext" class="btn primary small"
+          data-help="Go to the next step. Changes are already saved.">Next</button>
+      </div>
+    </div>
+  </div>
 
   <div id="assetPicker" class="confirmDialog" hidden>
     <div class="confirmDialog__backdrop" data-picker-cancel></div>
     <div class="confirmDialog__panel pickerPanel" role="dialog" aria-modal="true" aria-labelledby="assetPickerTitle">
       <div class="pickerHeader">
         <div id="assetPickerTitle" class="confirmDialog__title">Choose from library</div>
-        <button type="button" id="assetPickerUpload" class="btn small secondary">Upload from computer</button>
+        <button type="button" id="assetPickerUpload" class="btn small secondary"
+          data-help="Pick a file from your computer instead. It's added to the Library and used here.">Upload from computer</button>
       </div>
+      <p class="sectionSummary">Click a file to use it. Everything here is already saved in your Library.</p>
       <div id="assetPickerGrid" class="libGrid pickerGrid"></div>
       <p id="assetPickerEmpty" class="hint" hidden></p>
       <div class="confirmDialog__actions">
-        <button type="button" id="assetPickerCancel" class="btn secondary small">Cancel</button>
+        <button type="button" id="assetPickerCancel" class="btn secondary small"
+          data-help="Close without choosing a file.">Cancel</button>
       </div>
     </div>
   </div>
 
   <div id="sourceMenu" class="sourceMenu" role="menu" hidden>
-    <button type="button" role="menuitem" data-source="computer">Upload from computer</button>
-    <button type="button" role="menuitem" data-source="library">Choose from library</button>
+    <button type="button" role="menuitem" data-source="computer"
+      data-help="Choose a file from this computer. It's saved to the Library so you can reuse it.">Upload from computer</button>
+    <button type="button" role="menuitem" data-source="library"
+      data-help="Pick something you've already added to the Library.">Choose from library</button>
   </div>
+
+  <div id="choiceMenu" class="sourceMenu" role="menu" hidden></div>
 
   <div id="promptDialog" class="confirmDialog" hidden>
     <div class="confirmDialog__backdrop" data-prompt-cancel></div>
@@ -371,11 +594,11 @@
       <p id="promptDialogMessage" class="confirmDialog__message"></p>
       <label class="promptDialog__field">
         <span id="promptDialogLabel">Name</span>
-        <input id="promptDialogInput" type="text" autocomplete="off" />
+        <input id="promptDialogInput" type="text" autocomplete="off" data-help="Type the name, then press Enter or the button to confirm." />
       </label>
       <div class="confirmDialog__actions">
-        <button type="button" id="promptDialogCancel" class="btn secondary small">Cancel</button>
-        <button type="button" id="promptDialogOk" class="btn primary small">Save</button>
+        <button type="button" id="promptDialogCancel" class="btn secondary small" data-help="Close without making changes.">Cancel</button>
+        <button type="button" id="promptDialogOk" class="btn primary small" data-help="Confirm with the name above.">Save</button>
       </div>
     </div>
   </div>
@@ -386,8 +609,8 @@
       <div id="confirmDialogTitle" class="confirmDialog__title"></div>
       <p id="confirmDialogMessage" class="confirmDialog__message"></p>
       <div class="confirmDialog__actions">
-        <button type="button" id="confirmDialogCancel" class="btn secondary small">Cancel</button>
-        <button type="button" id="confirmDialogOk" class="btn primary small">Confirm</button>
+        <button type="button" id="confirmDialogCancel" class="btn secondary small" data-help="Close without making changes.">Cancel</button>
+        <button type="button" id="confirmDialogOk" class="btn primary small" data-help="Go ahead with the action described above.">Confirm</button>
       </div>
     </div>
   </div>

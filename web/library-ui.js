@@ -56,6 +56,7 @@ export function toast(message, { error = false, ms = 4200, action = null } = {})
       type: 'button',
       class: 'btn small appToastAction',
       text: action.label,
+      'data-help': action.help || `${action.label}. The message closes.`,
       onclick: () => {
         node.classList.remove('appToast-show');
         action.onClick();
@@ -188,14 +189,21 @@ export function initLibraryUi(deps) {
     if (onPick) {
       const btn = el('button', {
         type: 'button', class: 'libTilePick', 'aria-label': `Use ${asset.name}`, onclick: () => onPick(asset),
+        'data-help': `Use ${asset.name} here. It stays in the Library.`,
       }, [thumbFor(asset), el('div', { class: 'libTileInfo' }, [name, meta])]);
       tile.append(btn);
       return tile;
     }
     tile.append(thumbFor(asset), el('div', { class: 'libTileInfo' }, [name, meta]));
     tile.append(el('div', { class: 'libTileActions' }, [
-      el('button', { type: 'button', class: 'btn small secondary linkish', text: 'Rename', onclick: () => renameAssetFlow(asset) }),
-      el('button', { type: 'button', class: 'btn small secondary linkish libDanger', text: 'Delete', onclick: () => deleteAssetFlow(asset) }),
+      el('button', {
+        type: 'button', class: 'btn small secondary linkish', text: 'Rename', onclick: () => renameAssetFlow(asset),
+        'data-help': `Rename ${asset.name} in the Library. Bumps and templates that use it keep working.`,
+      }),
+      el('button', {
+        type: 'button', class: 'btn small secondary linkish libDanger', text: 'Delete', onclick: () => deleteAssetFlow(asset),
+        'data-help': `Delete ${asset.name} from the Library (asks first). Bumps or templates that use it will show it as missing.`,
+      }),
     ]));
     return tile;
   }
@@ -256,9 +264,13 @@ export function initLibraryUi(deps) {
         el('div', { class: 'libRowMeta', text: templateMeta(t) }),
       ]),
       el('div', { class: 'libRowActions' }, [
-        el('button', { type: 'button', class: 'btn small', text: 'Load', onclick: () => loadTemplate(t.id) }),
+        el('button', {
+          type: 'button', class: 'btn small', text: 'Load', onclick: () => loadTemplate(t.id),
+          'data-help': `Load "${t.name}" into Bumps, replacing the current cards (asks first).`,
+        }),
         el('button', {
           type: 'button', class: 'btn small secondary', text: 'Rename',
+          'data-help': `Rename the template "${t.name}".`,
           onclick: async () => {
             const name = await showPrompt('Rename this template.', {
               title: 'Rename template', label: 'Template name', defaultValue: t.name, confirmLabel: 'Rename',
@@ -272,9 +284,13 @@ export function initLibraryUi(deps) {
             }
           },
         }),
-        el('button', { type: 'button', class: 'btn small secondary', text: 'Export', onclick: () => exportTemplate(t.id) }),
+        el('button', {
+          type: 'button', class: 'btn small secondary', text: 'Export', onclick: () => exportTemplate(t.id),
+          'data-help': `Download "${t.name}" with its media and fonts as one .ahoy.json file, to back it up or move it to another ahoy.`,
+        }),
         el('button', {
           type: 'button', class: 'btn small secondary libDanger', text: 'Delete',
+          'data-help': `Delete the template "${t.name}" (asks first). Library files it uses are kept.`,
           onclick: async () => {
             const ok = await showConfirm(`Delete template "${t.name}"?\n\nLibrary files it uses are kept.`, {
               title: 'Delete template?', confirmLabel: 'Delete',
@@ -326,6 +342,7 @@ export function initLibraryUi(deps) {
         el('div', { class: 'libRowActions' }, [
           el('button', {
             type: 'button', class: 'btn small', text: 'Download',
+            'data-help': `Download a copy of ${x.fileName} to your browser.`,
             onclick: async () => {
               try {
                 const { url, revoke } = await storage.exportFileUrl(x.id, { download: true });
@@ -341,6 +358,9 @@ export function initLibraryUi(deps) {
           }),
           el('button', {
             type: 'button', class: 'btn small secondary libDanger', text: 'Delete',
+            'data-help': x.outputPath
+              ? `Remove ${x.fileName} from this list (asks first). The copy in your output folder isn't touched.`
+              : `Remove ${x.fileName} from this list (asks first).`,
             onclick: async () => {
               const extra = x.outputPath ? '\n\nThe copy in your output folder is kept.' : '';
               const ok = await showConfirm(`Delete "${x.fileName}" from Exports?${extra}`, {
@@ -363,8 +383,8 @@ export function initLibraryUi(deps) {
 
   function renderHint() {
     hintEl.textContent = storage.isServer()
-      ? 'Saved on the ahoy server. Files you add while editing bumps land here too.'
-      : 'Saved in this browser only (no ahoy server detected). Files you add while editing bumps land here too.';
+      ? 'Saved on the ahoy server.'
+      : 'Saved in this browser only (no ahoy server detected).';
   }
 
   async function render() {

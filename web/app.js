@@ -1,5 +1,8 @@
 import * as storage from './storage.js';
 import { initLibraryUi, toast, describeUploadErrors } from './library-ui.js';
+import { initHelp, setHelp } from './help.js';
+import { initBrandUi } from './brand-ui.js';
+import { DEFAULT_COLORS, DEFAULT_SIGN_OFF_NAME } from './brand.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -70,11 +73,13 @@ const fontFamilyEl = $('#fontFamily');
 const fontFamilyPresetEl = $('#fontFamilyPreset');
 const btnUploadFont = $('#btnUploadFont');
 const userFontList = $('#userFontList');
-const userFontsHint = $('#userFontsHint');
 const fontPreviewEl = $('#fontPreview');
 const fontSizeEl = $('#fontSize');
 const enableFadeEl = $('#enableFade');
 const enableGrainEl = $('#enableGrain');
+const textColorEl = $('#textColor');
+const bgColorEl = $('#bgColor');
+const btnApplyBrand = $('#btnApplyBrand');
 const previewFrame = $('#previewFrame');
 const optionTabs = [...document.querySelectorAll('.optionTab')];
 const appNavTabs = [...document.querySelectorAll('.appNavTab')];
@@ -84,10 +89,12 @@ const exportNameHint = $('#exportNameHint');
 const settingsOutputForm = $('#settingsOutputForm');
 const settingsOutputFolder = $('#settingsOutputFolder');
 const settingsOutputStatus = $('#settingsOutputStatus');
+const storageStatus = $('#storageStatus');
+const storageServerSetup = $('#storageServerSetup');
+const outputSection = $('#outputSection');
 const btnSaveOutputFolder = $('#btnSaveOutputFolder');
 const btnTestOutputFolder = $('#btnTestOutputFolder');
 const settingsOutputEnabled = $('#settingsOutputEnabled');
-const settingsOutputEnabledText = $('#settingsOutputEnabledText');
 const settingsOutputRequired = $('#settingsOutputRequired');
 const settingsOutputTest = $('#settingsOutputTest');
 
@@ -108,6 +115,7 @@ let audioObjectUrl = null;
 let audioSource = null;
 let serverSettings = null;
 let libraryUi = null;
+let brandUi = null;
 let currentView = 'bumps';
 let exportResultUrl = null;
 let canvasTextEditEl = null;
@@ -203,7 +211,18 @@ function setTextStyleFont(stack) {
   syncGlobalFontPickerFromValue();
   updateMeta();
   refreshCanvasFromSettings();
+  syncCardTextStyles();
   scheduleSaveProject();
+}
+
+// Collapsed cards preview their text in the card's font; cards without an override follow Text style.
+function syncCardTextStyles() {
+  for (const wrap of cardsEl.querySelectorAll('.cardItem')) {
+    const card = cardElToCard.get(wrap);
+    const summary = wrap.querySelector('[data-field="summary-text"]');
+    if (!card || !summary) continue;
+    summary.style.fontFamily = getCardTextStyle(card).fontFamily;
+  }
 }
 
 function initFontPicker() {
@@ -231,6 +250,17 @@ function initFontPicker() {
     setTextStyleFont(font.stack);
     refreshFontPickers();
     setStatus(`Set ${font.name} as the Text style font.`);
+  });
+  btnApplyBrand?.addEventListener('click', () => {
+    const brand = brandUi?.getBrand();
+    if (!brand) {
+      toast('No brand yet. Set your colors and font in Settings → Brand first.', {
+        action: { label: 'Open Brand', onClick: () => setView('settings'), help: 'Go to Settings → Brand to set your colors, font and logo.' },
+      });
+      return;
+    }
+    applyBrandStyle(brand);
+    setStatus('Applied your brand font and colors to this bump.');
   });
 }
 
@@ -280,11 +310,9 @@ async function addFontAssets(assets) {
 }
 
 function renderUserFontList() {
-  if (userFontsHint) {
-    const where = storage.isServer()
-      ? 'Saved to the Library on the ahoy server.'
-      : 'Saved to the Library in this browser only.';
-    userFontsHint.textContent = `TTF, OTF, WOFF or WOFF2, up to 10 MB. ${where}`;
+  if (btnUploadFont) {
+    const where = storage.isServer() ? 'the Library on the ahoy server' : 'the Library in this browser only';
+    setHelp(btnUploadFont, `Add a TTF, OTF, WOFF or WOFF2 font (up to 10 MB) from your computer or the Library, and use it as the default font. New fonts are saved to ${where}.`);
   }
   if (!userFontList) return;
   userFontList.innerHTML = '';
@@ -299,6 +327,7 @@ function renderUserFontList() {
     del.type = 'button';
     del.className = 'btn small secondary';
     del.textContent = 'Delete';
+    setHelp(del, `Delete ${f.name} from the Library (asks first). Text using it switches back to the default font.`);
     del.addEventListener('click', () => deleteUserFont(f.id));
     li.append(name, del);
     userFontList.appendChild(li);
@@ -307,13 +336,14 @@ function renderUserFontList() {
 
 function refreshFontPickers() {
   syncGlobalFontPickerFromValue();
+  brandUi?.refreshFontSelect();
   renderUserFontList();
   renderCardsUI();
   updateMeta();
   refreshCanvasFromSettings();
 }
 
-async function uploadUserFonts(files) {
+async function uploadUserFonts(files, { setTextStyle = true } = {}) {
   const problems = [];
   const readable = [];
   for (const file of files) {
@@ -340,13 +370,30 @@ async function uploadUserFonts(files) {
       problems.push(err?.message || String(err));
     }
   }
-  if (lastAdded) setTextStyleFont(lastAdded.stack);
+  if (lastAdded && setTextStyle) setTextStyleFont(lastAdded.stack);
   refreshFontPickers();
   if (problems.length) {
     setStatus(`Could not add ${problems.length === 1 ? 'font' : 'some fonts'}: ${problems.join('; ')}`);
-  } else if (lastAdded) {
+  } else if (lastAdded && setTextStyle) {
     setStatus(`Added ${lastAdded.name} to the Library and set it as the Text style font. It is also under "Your fonts" on each card.`);
   }
+  return lastAdded;
+}
+
+// "Add font" flow shared by Text style and Brand: upload or pick from the Library.
+async function chooseFont(anchor, { setTextStyle = true } = {}) {
+  const choice = await libraryUi.chooseMedia(anchor, { kinds: ['font'], title: 'Choose a font', multiple: true });
+  if (!choice) return null;
+  if (choice.files) return uploadUserFonts(choice.files, { setTextStyle });
+  let font = userFonts.find((f) => f.id === choice.asset.id);
+  if (!font) {
+    font = await registerUserFont(choice.asset);
+    userFonts.push(font);
+    sortUserFonts();
+  }
+  if (setTextStyle) setTextStyleFont(font.stack);
+  refreshFontPickers();
+  return font;
 }
 
 function fontUsageCount(stack) {
@@ -363,6 +410,7 @@ function forgetUserFont(id) {
   for (const c of cards) {
     if ((c.fontFamily || '').trim() === font.stack) c.fontFamily = undefined;
   }
+  brandUi?.onFontDeleted(font.stack);
   refreshFontPickers();
   scheduleSaveProject();
 }
@@ -773,7 +821,7 @@ function outputFolderActive() {
 
 function syncExportNameHint() {
   const dest = outputFolderActive() ? EXPORT_DEST_FOLDER : EXPORT_DEST_BROWSER;
-  if (btnExport) btnExport.title = dest;
+  setHelp(btnExport, `Render the bump to an MP4 named "${exportFileName(getExportName())}" (set the title under Output). ${dest}`);
   if (!exportNameHint) return;
   exportNameHint.textContent = `Saves as "${exportFileName(getExportName())}". ${dest}`;
 }
@@ -796,7 +844,40 @@ function getSettingsForStorage() {
     bgMute: !!bgMutePreviewEl?.checked,
     bgLoop: !!bgLoopEl?.checked,
     exportTitle: exportTitleEl?.value || '',
+    textColor: textColorEl?.value || DEFAULT_COLORS.text,
+    bgColor: bgColorEl?.value || DEFAULT_COLORS.background,
   };
+}
+
+// Drafts and templates from before colors existed were white on black.
+function applyColorSettingsFromStorage(s) {
+  if (textColorEl) textColorEl.value = /^#[0-9a-f]{6}$/i.test(s?.textColor || '') ? s.textColor : DEFAULT_COLORS.text;
+  if (bgColorEl) bgColorEl.value = /^#[0-9a-f]{6}$/i.test(s?.bgColor || '') ? s.bgColor : DEFAULT_COLORS.background;
+}
+
+function getColors() {
+  return {
+    text: textColorEl?.value || DEFAULT_COLORS.text,
+    background: bgColorEl?.value || DEFAULT_COLORS.background,
+  };
+}
+
+function hexToRgba(hex, a) {
+  const n = parseInt(String(hex).slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function applyBrandStyle(brand, { save = true } = {}) {
+  if (!brand) return;
+  if (textColorEl) textColorEl.value = brand.colors.text;
+  if (bgColorEl) bgColorEl.value = brand.colors.background;
+  if (brand.fontFamily) {
+    fontFamilyEl.value = brand.fontFamily;
+    syncGlobalFontPickerFromValue();
+  }
+  updateMeta();
+  refreshCanvasFromSettings();
+  if (save) scheduleSaveProject();
 }
 
 function applyTextSettingsFromStorage(s) {
@@ -826,6 +907,7 @@ function applyOutputSettingsFromStorage(s) {
 
 function applySettingsFromStorage(s) {
   applyTextSettingsFromStorage(s);
+  applyColorSettingsFromStorage(s);
   applyBgSettingsFromStorage(s);
   applyOutputSettingsFromStorage(s);
   initFontResolutionTracking();
@@ -1136,6 +1218,7 @@ async function applyProjectData(data, { mode = 'draft' } = {}) {
     }));
 
     applyTextSettingsFromStorage(data.settings);
+    applyColorSettingsFromStorage(data.settings);
     if (applyBgSettings) applyBgSettingsFromStorage(data.settings);
     if (applyOutput) applyOutputSettingsFromStorage(data.settings);
     initFontResolutionTracking();
@@ -1744,7 +1827,8 @@ function drawFrame(tSeconds) {
     canvas.height = h;
   }
 
-  ctx.fillStyle = '#000';
+  const colors = getColors();
+  ctx.fillStyle = colors.background;
   ctx.fillRect(0, 0, w, h);
 
   const fitMode = bgFitEl?.value || 'cover';
@@ -1768,7 +1852,7 @@ function drawFrame(tSeconds) {
     const dim = getBgOpacity01();
     if (dim > 0) {
       ctx.save();
-      ctx.fillStyle = `rgba(0,0,0,${dim})`;
+      ctx.fillStyle = hexToRgba(colors.background, dim);
       ctx.fillRect(0, 0, w, h);
       ctx.restore();
     }
@@ -1862,7 +1946,7 @@ function drawCardText(card, w, h, contentAlpha, settings) {
   const pos = getCardPos(card);
   const dvdOn = !!pos.dvd;
 
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = getColors().text;
   ctx.font = `${block.weight} ${block.size}px ${fontFamily}`;
 
   if (dvdOn) {
@@ -2670,12 +2754,12 @@ function renderCardsUI() {
 
     wrap.innerHTML = `
       <div class="cardDragBar">
-        <div class="cardDragHandle" draggable="true" title="Drag to reorder cards">${ICON_GRIP}</div>
+        <div class="cardDragHandle" draggable="true" data-help="Drag to move this card earlier or later in the bump.">${ICON_GRIP}</div>
         <div class="cardIdx">Card ${idx + 1}${idx === selectedCardIndex ? ' · editing' : ''}</div>
         <div class="iconRow">
-          ${expanded ? `<button class="iconBtn" data-act="collapse" title="Collapse (Esc)" aria-label="Collapse card">${ICON_COLLAPSE}</button>` : ''}
-          <button class="iconBtn" data-act="dup" title="Duplicate">${ICON_DUP}</button>
-          <button class="iconBtn iconBtn-danger" data-act="del" title="Delete card" aria-label="Delete card">${ICON_DEL}</button>
+          ${expanded ? `<button class="iconBtn" data-act="collapse" aria-label="Collapse card" data-help="Collapse this card back to its summary (Esc).">${ICON_COLLAPSE}</button>` : ''}
+          <button class="iconBtn" data-act="dup" aria-label="Duplicate card" data-help="Duplicate this card right after it, including its image and style.">${ICON_DUP}</button>
+          <button class="iconBtn iconBtn-danger" data-act="del" aria-label="Delete card" data-help="Delete this card. Its image stays in the Library.">${ICON_DEL}</button>
         </div>
       </div>
 
@@ -2693,13 +2777,13 @@ function renderCardsUI() {
       <div class="split">
         <label>
           Text
-          <textarea data-field="text" placeholder="Optional if image is set"></textarea>
+          <textarea data-field="text" placeholder="Optional if image is set" data-help="The words on this card. Line breaks are kept and long lines wrap to fit."></textarea>
         </label>
         <label class="durationField">
           Seconds
-          <input data-field="duration" type="number" min="0.1" step="0.1" />
+          <input data-field="duration" type="number" min="0.1" step="0.1" data-help="How long this card stays on screen, in seconds. The bump's total length is shown above the preview." />
           <div class="durationSuggest" data-field="duration-suggest">
-            <span class="durationSuggestVal" data-field="duration-suggest-val" role="button" tabindex="0" title="Click to apply suggested duration"></span>
+            <span class="durationSuggestVal" data-field="duration-suggest-val" role="button" tabindex="0" data-help="Use the suggested time, based on how much text the card has."></span>
           </div>
         </label>
       </div>
@@ -2707,7 +2791,7 @@ function renderCardsUI() {
       <div class="posRow">
         <label>
           Text position
-          <select data-field="text-preset">${PRESET_OPTIONS}</select>
+          <select data-field="text-preset" data-help="Where the text sits on screen. Pick a preset, or drag the text in the preview for a custom spot.">${PRESET_OPTIONS}</select>
         </label>
       </div>
       <div class="cardError" data-field="error" style="display:none;">Cannot be empty — add text or an image.</div>
@@ -2717,21 +2801,20 @@ function renderCardsUI() {
       <div class="fontRow">
         <label>
           Font override
-          <select data-field="font-family-preset"></select>
+          <select data-field="font-family-preset" data-help="Use a different font on just this card. Leave on Default to follow Text style."></select>
         </label>
         <label>
           Size override
-          <input data-field="font-size" type="number" min="12" max="200" placeholder="Default" />
+          <input data-field="font-size" type="number" min="12" max="200" placeholder="Default" data-help="Use a different text size on just this card, in pixels. Leave blank to follow Text style." />
         </label>
       </div>
-      <div class="hint cardFontHint">Leave font on Default to use Text style. Add your own fonts under Text style or in the Library.</div>
       </div>
 
       <div class="cardBodyCol">
       <div class="cardImageRow">
         <div class="cardImageControls">
-          <button type="button" class="btn small secondary" data-act="browse" aria-haspopup="menu">Add image</button>
-          <button type="button" class="btn small secondary" data-act="clear-image" style="display:none;">Clear</button>
+          <button type="button" class="btn small secondary" data-act="browse" aria-haspopup="menu" data-help="Add a picture or logo to this card, from your computer or the Library.">Add image</button>
+          <button type="button" class="btn small secondary" data-act="clear-image" style="display:none;" data-help="Remove the image from this card. The file stays in the Library.">Clear</button>
         </div>
         <span class="cardImageName" data-field="image-name">No image</span>
         <img class="cardImagePreview" data-field="image-preview" alt="" style="display:none;" />
@@ -2741,13 +2824,13 @@ function renderCardsUI() {
         <label>
           Image size
           <div class="sliderRow">
-            <input data-field="image-scale" type="range" min="10" max="100" step="1" />
+            <input data-field="image-scale" type="range" min="10" max="100" step="1" data-help="How big the image is on this card. You can also drag its corner in the preview." />
             <span data-field="image-scale-val">65%</span>
           </div>
         </label>
         <label>
           Image position
-          <select data-field="image-preset">${PRESET_OPTIONS}</select>
+          <select data-field="image-preset" data-help="Where the image sits. Pick a preset, or drag the image in the preview.">${PRESET_OPTIONS}</select>
         </label>
       </div>
       </div>
@@ -3028,7 +3111,7 @@ function loadExampleCards() {
     },
     { text: 'You\'ll be alright.', duration: 2.0, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false } },
     {
-      text: '[ahoy]',
+      text: brandUi?.getBrand()?.signOffName || DEFAULT_SIGN_OFF_NAME,
       duration: 3.5,
       // Leave a clear gap under the centered dog
       pos: { preset: 'custom', x: 0.5, y: 0.80, dvd: false },
@@ -3037,10 +3120,18 @@ function loadExampleCards() {
   ];
   selectedCardIndex = 0;
   lastSelectedCardIndex = 0;
-  setCardImageFromUrl(cards[4], './assets/example-pirate-dog.png', 'pirate-dog.png', {
-    scale: 56,
-    pos: { preset: 'center', x: 0.5, y: 0.5 },
-  });
+  const brand = brandUi?.getBrand();
+  const logoCard = cards[4];
+  if (brand?.logo && brand.logoUrl) {
+    attachCardImageSource(logoCard, { url: brand.logoUrl, name: brand.logo.name, assetId: brand.logo.assetId }, {
+      scale: 56, pos: { preset: 'center', x: 0.5, y: 0.5 },
+    });
+  } else {
+    setCardImageFromUrl(logoCard, './assets/example-pirate-dog.png', 'pirate-dog.png', {
+      scale: 56,
+      pos: { preset: 'center', x: 0.5, y: 0.5 },
+    });
+  }
   renderCardsUI();
   if (!isPreviewing) redrawIdle();
   scheduleSaveProject();
@@ -3547,9 +3638,13 @@ btnClearAll?.addEventListener('click', async () => {
   selectedCardIndex = null;
   lastSelectedCardIndex = null;
   await clearProjectStorage();
+  const brand = brandUi?.getBrand();
+  if (brand) applyBrandStyle(brand, { save: false });
   renderCardsUI();
   drawFrame(0);
-  setStatus('Cleared. Add a card, load a template, or load the example to start.');
+  setStatus(brand
+    ? 'Cleared, with your brand font and colors. Add a card, load a template, or load the example to start.'
+    : 'Cleared. Add a card, load a template, or load the example to start.');
 });
 
 /* ---- Progress bar fix ---- */
@@ -3882,7 +3977,7 @@ btnExport.addEventListener('click', async () => {
       setStatus(`Done: saved ${fileName} to ${outputPath}. Download a copy from Library → Exports.`);
       toast(`Saved ${fileName} to the output folder.`, {
         ms: 9000,
-        action: { label: 'View in Exports', onClick: goToExports },
+        action: { label: 'View in Exports', onClick: goToExports, help: 'Open Library → Exports, where you can download a copy of this export.' },
       });
     } else {
       downloadLink.click();
@@ -3899,9 +3994,14 @@ btnExport.addEventListener('click', async () => {
   }
 });
 
+for (const el of [fontFamilyEl, fontSizeEl]) {
+  el?.addEventListener('input', syncCardTextStyles);
+  el?.addEventListener('change', syncCardTextStyles);
+}
+
 for (const el of [
   fpsSel, fontFamilyEl, fontSizeEl, enableFadeEl, enableGrainEl,
-  bgFitEl, bgDimEl, bgMutePreviewEl, bgLoopEl
+  bgFitEl, bgDimEl, bgMutePreviewEl, bgLoopEl, textColorEl, bgColorEl
 ]) {
   if (!el) continue;
   el.addEventListener('change', () => { updateMeta(); refreshCanvasFromSettings(); scheduleSaveProject(); });
@@ -3971,18 +4071,18 @@ function setSettingsStatus(msg, { error = false } = {}) {
 }
 
 function describeOutputSettings(s) {
+  const state = s.outputEnabled ? 'On' : 'Off';
   if (!s.outputRootAvailable) {
     return {
-      msg: `${s.outputRoot} isn't mounted, so exports download to your browser. Add a volume for ${s.outputRoot} in your compose file (for example "- /path/on/host:${s.outputRoot}") and recreate the container.`,
+      msg: `Current status: ${state}, but ${s.outputRoot} isn't available, so exports download to your browser. With Docker, map a host folder to ${s.outputRoot} in your compose file and recreate the container; running the server directly, create the folder or set OUTPUT_DIR.`,
       error: s.outputEnabled,
     };
   }
   if (s.outputEnabled && !s.outputFolder) {
-    return { msg: `On, but no folder path is saved, so exports still download to your browser. Enter a path inside ${s.outputRoot} and Save.`, error: true };
+    return { msg: `Current status: On, but no folder path is saved, so exports still download to your browser. Enter a path inside ${s.outputRoot} above and Save.`, error: true };
   }
-  if (s.outputEnabled) return { msg: `On: ${s.outputFolder}. ${EXPORT_DEST_FOLDER}` };
-  const saved = s.outputFolder ? ` Saved folder: ${s.outputFolder}.` : '';
-  return { msg: `Off. ${EXPORT_DEST_BROWSER}${saved}` };
+  if (s.outputEnabled) return { msg: 'Current status: On. Exports are saved to the folder above.' };
+  return { msg: `Current status: Off. ${EXPORT_DEST_BROWSER}` };
 }
 
 function setOutputTestResult(msg, ok) {
@@ -3997,7 +4097,6 @@ function syncOutputControls() {
   const s = serverSettings;
   const on = !!s?.outputEnabled;
   settingsOutputEnabled.checked = on;
-  settingsOutputEnabledText.textContent = on ? 'On' : 'Off';
   const missing = on && !s?.outputFolder;
   settingsOutputFolder.classList.toggle('settingsInvalid', missing);
   settingsOutputFolder.setAttribute('aria-invalid', missing ? 'true' : 'false');
@@ -4009,19 +4108,26 @@ function syncOutputControls() {
   syncExportNameHint();
 }
 
-async function renderSettings() {
-  if (!settingsOutputForm) return;
+// The mode follows storage.detectBackend(); there is no switch.
+function renderStorageMode() {
   const server = storage.isServer();
-  for (const c of [settingsOutputFolder, btnSaveOutputFolder, btnTestOutputFolder, settingsOutputEnabled]) c.disabled = !server;
-  if (!server) {
-    settingsOutputFolder.value = '';
-    settingsOutputFolder.placeholder = '/output';
-    settingsOutputEnabled.checked = false;
-    settingsOutputEnabledText.textContent = 'Off';
-    settingsOutputRequired.hidden = true;
-    setSettingsStatus(`Needs the ahoy server (Docker or the Node server). ${EXPORT_DEST_BROWSER} A copy is also kept in this browser under Library → Exports.`);
-    return;
+  if (storageStatus) {
+    storageStatus.textContent = server
+      ? `Current mode: Ahoy server, connected to ${location.host}.`
+      : 'Current mode: Browser only. No ahoy server detected.';
   }
+  for (const card of document.querySelectorAll('.storageMode')) {
+    const current = card.dataset.mode === (server ? 'server' : 'browser');
+    card.classList.toggle('storageMode-current', current);
+    card.querySelector('.storageCurrent').hidden = !current;
+  }
+  if (storageServerSetup) storageServerSetup.hidden = server;
+  if (outputSection) outputSection.hidden = !server;
+}
+
+async function renderSettings() {
+  renderStorageMode();
+  if (!settingsOutputForm || !storage.isServer()) return;
   try {
     serverSettings = await storage.getServerSettings();
   } catch (err) {
@@ -4097,7 +4203,10 @@ function describeAssetUse(asset) {
   const used = cards.some((c) => c.image?.assetId === asset.id)
     || audioSource?.assetId === asset.id
     || bg.assetId === asset.id;
-  return used ? 'Your current bump uses it. It keeps working until you reload, then shows as missing.' : '';
+  const notes = [];
+  if (used) notes.push('Your current bump uses it. It keeps working until you reload, then shows as missing.');
+  if (brandUi?.usesAsset(asset.id)) notes.push("It's your brand logo; you'll need to choose a new one in Settings → Brand.");
+  return notes.join('\n\n');
 }
 
 function initLibrary() {
@@ -4117,6 +4226,7 @@ function initLibrary() {
     },
     onAssetDeleted(asset) {
       if (asset.kind === 'font') forgetUserFont(asset.id);
+      brandUi?.onAssetDeleted(asset.id);
     },
     loadTemplate: loadTemplateById,
     exportTemplate: exportTemplateBundle,
@@ -4127,9 +4237,35 @@ function initLibrary() {
   });
 }
 
+function initBrand() {
+  brandUi = initBrandUi({
+    fillFontSelect,
+    defaultFontStack: DEFAULT_FONT_STACK,
+    chooseImage: (anchor) => acquireMedia(anchor, { kinds: ['image'], title: 'Choose a logo or mascot' }),
+    addFontsFromChoice: (anchor) => chooseFont(anchor, { setTextStyle: false }),
+    renderOutputSettings: () => renderSettings(),
+    onSetupFinished(brand) {
+      if (!brand) {
+        toast('Setup finished. Add your brand any time in Settings → Brand.');
+        return;
+      }
+      toast('Setup finished. New bumps start with your brand.', {
+        ms: 9000,
+        action: {
+          label: 'Apply to this bump',
+          onClick: () => { applyBrandStyle(brand); setView('bumps'); },
+          help: 'Also give the bump you have open your brand font and colors. Its cards and media are not changed.',
+        },
+      });
+    },
+  });
+}
+
 async function initApp() {
+  initHelp();
   await storage.detectBackend();
   initLibrary();
+  initBrand();
   initOptionTabs();
   initFontPicker();
   try {
@@ -4142,8 +4278,13 @@ async function initApp() {
   syncAudioUi();
   syncBgUi();
 
+  await brandUi.load();
   const restored = await loadProjectFromStorage();
-  if (!restored) loadExampleCards();
+  if (!restored) {
+    loadExampleCards();
+    const brand = brandUi.getBrand();
+    if (brand) applyBrandStyle(brand);
+  }
 
   initTemplatesPanel();
   await refreshTemplatesUi();
@@ -4159,6 +4300,10 @@ async function initApp() {
   setStatus(restored
     ? 'Restored your last draft. Double-click text in the preview to edit.'
     : 'Select a card, then drag text (gold) or image (blue) in the preview.');
+  if (brandUi.needsFirstRun()) {
+    brandUi.openWizard();
+    return;
+  }
   await offerBrowserTemplateMigration();
 }
 
@@ -4173,7 +4318,7 @@ function setupDeselectHandlers() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented || selectedCardIndex == null) return;
-    if (canvasTextEditEl || !confirmDialog?.hidden || !promptDialog?.hidden) return;
+    if (canvasTextEditEl || !confirmDialog?.hidden || !promptDialog?.hidden || brandUi?.isWizardOpen()) return;
     if (libraryUi?.isPickerOpen()) return;
     if (document.activeElement?.closest?.('.cardItem')) document.activeElement.blur();
     deselectCard();

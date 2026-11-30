@@ -497,18 +497,76 @@ async function writeSettings(s) {
   await fs.rename(tmp, settingsPath);
 }
 
+// Brand and output-folder saves can land together; serialize read-modify-write.
+let settingsChain = Promise.resolve();
+function withSettingsLock(fn) {
+  const run = settingsChain.then(fn, fn);
+  settingsChain = run.catch(() => {});
+  return run;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+const BRAND_TEXT_FIELDS = {
+  serverName: 80,
+  collectionTitle: 120,
+  signOffName: 80,
+  fontFamily: 300,
+};
+
+function cleanHex(v) {
+  const s = String(v || '').trim();
+  return HEX_COLOR_RE.test(s) ? s.toLowerCase() : null;
+}
+
+// Keeps only known fields with sane sizes; the editor owns the meaning of each one.
+// touch=false keeps updatedAt (used when reading a saved brand back).
+function cleanBrand(raw, { touch = true } = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.signOffName == null && (raw.signOffTag || raw.ownerName)) {
+    // Before "Sign-off name": the tag was what showed on the last card, so it wins over the owner name.
+    raw = { ...raw, signOffName: raw.signOffTag || raw.ownerName };
+  }
+  const brand = {};
+  for (const [k, max] of Object.entries(BRAND_TEXT_FIELDS)) {
+    brand[k] = String(raw[k] ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+  }
+  const logo = raw.logo;
+  brand.logo = logo && ID_RE.test(String(logo.assetId || ''))
+    ? { assetId: logo.assetId, name: String(logo.name || 'Logo').slice(0, 200) }
+    : null;
+  brand.palette = (Array.isArray(raw.palette) ? raw.palette : []).map(cleanHex).filter(Boolean).slice(0, 8);
+  const colors = raw.colors && typeof raw.colors === 'object' ? raw.colors : {};
+  brand.colors = {
+    background: cleanHex(colors.background) || '#000000',
+    text: cleanHex(colors.text) || '#ffffff',
+    accent: cleanHex(colors.accent) || '#ffffff',
+  };
+  brand.colorsCustom = !!raw.colorsCustom;
+  brand.updatedAt = touch || typeof raw.updatedAt !== 'string' ? new Date().toISOString() : raw.updatedAt.slice(0, 40);
+  return brand;
+}
+
+// Windows paths are case-insensitive, so C:\Plex\Ahoy and c:\plex\ahoy are the same folder.
+const pathKey = process.platform === 'win32' ? (p) => p.toLowerCase() : (p) => p;
+
+function isInsideOutputRoot(p) {
+  const root = pathKey(outputRoot);
+  const v = pathKey(p);
+  return v === root || v.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+
 function resolveOutputFolder(raw) {
   const value = String(raw || '').trim();
   if (!value) return { folder: '' };
   const resolved = path.resolve(outputRoot, value);
-  if (resolved !== outputRoot && !resolved.startsWith(outputRoot + path.sep)) {
-    return { error: `Path must be inside ${outputRoot} (for example ${outputRoot} or ${outputRoot}/bumps).` };
+  if (!isInsideOutputRoot(resolved)) {
+    return { error: `Path must be inside ${outputRoot} (for example ${outputRoot} or ${path.join(outputRoot, 'bumps')}).` };
   }
   return { folder: resolved };
 }
 
 function notMountedMessage() {
-  return `${outputRoot} isn't mounted. Add a volume for ${outputRoot} in your compose file (for example "- /path/on/host:${outputRoot}") and recreate the container.`;
+  return `${outputRoot} isn't available. With Docker, map a host folder to it in your compose file (for example "- /path/on/host:${outputRoot}") and recreate the container; running the server directly, create the folder or set OUTPUT_DIR to an existing one.`;
 }
 
 // Checks the folder is inside the mount, exists or can be created, and accepts a
@@ -563,6 +621,8 @@ async function publicSettings() {
     outputRoot,
     outputRootAvailable,
     outputActive: enabled && !!s.outputFolder && outputRootAvailable,
+    brand: s.brand ? cleanBrand(s.brand, { touch: false }) : null,
+    setupDone: !!s.setupDone,
   };
 }
 
@@ -570,9 +630,11 @@ app.get('/api/settings', async (_req, res) => {
   res.json({ settings: await publicSettings() });
 });
 
-app.put('/api/settings', express.json(), async (req, res) => {
+app.put('/api/settings', express.json({ limit: '256kb' }), (req, res) => withSettingsLock(async () => {
   const body = req.body || {};
   const s = await readSettings();
+  if (body.brand !== undefined) s.brand = cleanBrand(body.brand);
+  if (body.setupDone !== undefined) s.setupDone = !!body.setupDone;
   let folder = s.outputFolder || '';
   if (body.outputFolder !== undefined) {
     if (String(body.outputFolder || '').trim()) {
@@ -593,7 +655,7 @@ app.put('/api/settings', express.json(), async (req, res) => {
   s.outputEnabled = enabled;
   await writeSettings(s);
   res.json({ settings: await publicSettings() });
-});
+}));
 
 app.post('/api/settings/test-output', express.json(), async (req, res) => {
   const result = await checkOutputFolder(req.body?.outputFolder, { keep: false });
@@ -793,6 +855,15 @@ app.get('*', (_req, res) => {
 const port = Number(process.env.PORT || 80);
 app.listen(port, '0.0.0.0', () => {
   console.log(`[ahoy] listening on :${port}`);
+}).on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`[ahoy] Port ${port} is already in use. Stop whatever is using it, or start ahoy with another PORT (for example PORT=1236).`);
+  } else if (err.code === 'EACCES') {
+    console.error(`[ahoy] Not allowed to use port ${port}. Ports below 1024 need admin rights; start ahoy with PORT=1234.`);
+  } else {
+    throw err;
+  }
+  process.exit(1);
 });
 
 function extFromName(name) {

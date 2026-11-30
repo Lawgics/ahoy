@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd /home/mars/projects/ahoy-bump-maker
+cd "$(dirname "$0")/.."
 
 export GIT_AUTHOR_NAME=Lawgics
 export GIT_AUTHOR_EMAIL=10945959+Lawgics@users.noreply.github.com

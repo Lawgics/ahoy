@@ -553,6 +553,39 @@ export async function saveServerSettings(patch) {
   return settings;
 }
 
+const APP_SETTINGS_KEY = 'ahoy-app-settings-v1';
+
+function readLocalAppSettings() {
+  try {
+    const v = JSON.parse(localStorage.getItem(APP_SETTINGS_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+// Brand + first-run state: settings.json on the server, localStorage in browser-only mode.
+export async function getAppSettings() {
+  if (isServer()) {
+    const { settings } = await api('/api/settings');
+    return { brand: settings.brand || null, setupDone: !!settings.setupDone };
+  }
+  const s = readLocalAppSettings();
+  return { brand: s.brand || null, setupDone: !!s.setupDone };
+}
+
+// patch: { brand?, setupDone? }
+export async function saveAppSettings(patch) {
+  if (isServer()) {
+    const { settings } = await api('/api/settings', { method: 'PUT', json: patch });
+    return { brand: settings.brand || null, setupDone: !!settings.setupDone };
+  }
+  const s = { ...readLocalAppSettings(), ...patch };
+  if (patch.brand) s.brand = { ...patch.brand, updatedAt: new Date().toISOString() };
+  localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(s));
+  return { brand: s.brand || null, setupDone: !!s.setupDone };
+}
+
 export async function testOutputFolder(outputFolder) {
   return api('/api/settings/test-output', { method: 'POST', json: { outputFolder } });
 }

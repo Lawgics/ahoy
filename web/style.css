@@ -42,6 +42,7 @@ body{
   color:var(--muted);
   line-height:1.4;
 }
+.appFooter[hidden]{ display:none; }
 .appFooter a{
   color:var(--muted);
   text-decoration:underline;
@@ -1152,7 +1153,9 @@ code{
 
 /* Output tab naming + Settings */
 .outputNameHint{ margin:6px 0 14px; }
-.settingsSection{ max-width:760px; }
+.settingsSection{ max-width:760px; width:100%; margin-inline:auto; box-sizing:border-box; }
+.btnDanger{ color:#ffb4b4; border-color:rgba(255,107,107,.45); }
+.btnDanger:hover{ color:#fff; background:rgba(255,107,107,.14); border-color:rgba(255,107,107,.7); }
 .settingsLead{ margin:0 0 14px; }
 ul.settingsLead{ padding-left:18px; }
 ul.settingsLead li{ margin:0; }
@@ -1284,6 +1287,37 @@ ul.settingsLead li::marker{ color:var(--muted); }
 .setupTip{ margin:10px 0 0; }
 .setupPanel .confirmDialog__actions{ margin-top:12px; }
 .setupPanel [hidden]{ display:none !important; }
+
+/* Setup: Welcome */
+.setupLogo{ display:block; height:44px; width:auto; margin:4px auto 14px; }
+.setupWelcome{ display:grid; gap:14px; }
+.welcomeGreeting{ display:flex; align-items:center; gap:38px; }
+.welcomeMascot{
+  flex:none; width:64px; height:64px; border-radius:50%;
+  object-fit:cover; background:#000; border:2px solid #2c2c2c;
+}
+.welcomeBubble{ position:relative; flex:1; min-width:0; background:#1d1d1d; border-radius:18px; padding:12px 16px; }
+/* The tail is the logo's "!" drop turned so its point aims at the mascot; its round end hides under the bubble. */
+.welcomeBubbleTail{
+  position:absolute; left:-28px; top:50%; width:40px; height:57px;
+  transform:translateY(-50%) rotate(90deg); fill:#1d1d1d; pointer-events:none;
+}
+.welcomeBubble p{ position:relative; margin:0; font-size:14px; line-height:1.5; color:var(--text); }
+.welcomeTiles{ list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }
+.welcomeTile{ border:1px solid var(--border); border-radius:12px; background:var(--panel2); padding:12px; }
+.welcomeTile:focus-visible{ outline:2px solid #fff; outline-offset:2px; }
+.welcomeTile svg{ width:24px; height:24px; fill:none; stroke:#fff; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.welcomeTile p{ margin:8px 0 0; font-size:12.5px; line-height:1.45; color:var(--muted); }
+.welcomeTile strong{ color:#fff; }
+.welcomeNext{ margin:0; font-size:13px; line-height:1.5; color:var(--muted); }
+@media (max-width: 600px){
+  .welcomeTiles{ grid-template-columns:1fr; }
+  .welcomeTile{ display:flex; align-items:flex-start; gap:12px; }
+  .welcomeTile p{ margin:0; }
+  .welcomeTile svg{ flex:none; }
+  .welcomeGreeting{ gap:36px; }
+  .welcomeMascot{ width:52px; height:52px; }
+}
 
 /* Settings: Storage Mode */
 .storageStatus{ margin:0 0 12px; font-size:13px; font-weight:700; color:#fff; }

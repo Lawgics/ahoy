@@ -144,7 +144,7 @@
         <div class="optionPanelHead">
           <p class="sectionSummary">Set the default font, size and color for all cards; override the font and size within each card.</p>
           <button type="button" id="btnApplyBrand" class="btn small secondary"
-            data-help="Set this bump's font, text color and background color to your brand (Settings → Brand). Cards and media aren't changed.">Apply brand</button>
+            data-help="Give this bump your brand (Settings → Brand): font, text and background colors, your logo in place of the example mascot or your old logo, and your sign-off name in place of the old one. Other cards and media aren't changed.">Apply brand</button>
         </div>
         <div class="textStyleGrid">
           <div class="textStyleMain">
@@ -373,7 +373,7 @@
       <div class="settingsHeader">
         <h2>Storage Mode</h2>
       </div>
-      <p class="sectionSummary" id="storageSummary">Where Ahoy keeps your work. It's detected automatically: with the Ahoy server everything is stored in one place for every browser and device; without it, it stays in this browser.
+      <p class="sectionSummary" id="storageSummary">Where Ahoy keeps your work (your bumps, templates and uploads). It's detected automatically: with the Ahoy server everything is stored in one place for every browser and device; without it, it stays in this browser.
         <a href="https://github.com/Lawgics/ahoy#ways-to-run-ahoy" target="_blank" rel="noopener"
           data-help="Open the README's &quot;Ways to run Ahoy&quot;: Docker, the Node server, or a plain web server, with setup steps for Windows, Mac and Linux (new tab).">Ways to run Ahoy</a></p>
       <div id="storageBody">
@@ -542,11 +542,21 @@
       </div>
       <p class="sectionSummary">Connect Tautulli to see who has watched each announcement, so you can re-run bumps for people who missed them.</p>
     </section>
+
+    <section class="panel panelBottom settingsSection" id="resetSection">
+      <div class="settingsHeader">
+        <h2>Reset setup</h2>
+        <button type="button" id="btnResetSetup" class="btn small secondary btnDanger"
+          data-help="Forget your brand, Storage Mode and output folder and start the first-time setup again. Your Library, templates, exports and current draft are kept.">Reset setup</button>
+      </div>
+      <p class="sectionSummary">Start over as if Ahoy were new: your brand, Storage Mode and output folder are cleared and setup opens again. Your Library, templates and exports are kept.</p>
+    </section>
   </main>
 
   <div id="setupWizard" class="confirmDialog" hidden>
     <div class="confirmDialog__backdrop"></div>
     <div class="confirmDialog__panel setupPanel" role="dialog" aria-modal="true" aria-labelledby="setupTitle" aria-describedby="setupSummary">
+      <img id="setupLogo" class="setupLogo" src="./assets/ahoy-logo.svg?v=3" alt="Ahoy!" width="148" height="50" hidden />
       <div class="setupHeader">
         <div>
           <div id="setupStepCount" class="hint setupStepCount"></div>
@@ -581,6 +591,38 @@
         </div>
       </div>
       <div id="setupBody" class="setupBody"></div>
+      <div class="setupStash" hidden>
+        <div id="setupWelcome" class="setupWelcome">
+          <div class="welcomeGreeting">
+            <img class="welcomeMascot" src="./assets/example-pirate-dog.png" alt="" width="64" height="64" />
+            <div class="welcomeBubble">
+              <svg class="welcomeBubbleTail" viewBox="0 0 70 100" aria-hidden="true" focusable="false">
+                <path d="M29.8 -46C32.504 -65.842 44.412 -69.422 58.953 -89.436C66.743 -100.158 67.079 -114.585 59.796 -125.658C52.513 -136.732 39.133 -142.138 26.202 -139.231C13.27 -136.325 3.49 -125.714 1.646 -112.589C-1.797 -88.092 17.962 -62.152 29.8 -46Z" transform="translate(0 141)" />
+              </svg>
+              <p id="welcomeIntro" class="sectionSummary">Ahoy lets you talk to the people who watch your Plex server. You make short videos called Bumps (think Adult Swim bumps) for announcements, maintenance notices and how-to guides, and they show up in a collection on your viewers' Plex Home.</p>
+            </div>
+          </div>
+          <ul class="welcomeTiles">
+            <li class="welcomeTile" tabindex="0" data-help="The Bumps tab is where you build and preview each video, card by card.">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="14" height="11" rx="2"/><path d="M7 19h12a2 2 0 0 0 2-2V9"/></svg>
+              <p><strong>Bumps:</strong> build a video from cards with text, images, video and sound.</p>
+            </li>
+            <li class="welcomeTile" tabindex="0" data-help="The Library tab keeps every file you upload, so you can drop it into any Bump or template.">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <p><strong>Library:</strong> everything you upload (images, audio, fonts) is saved here to reuse.</p>
+            </li>
+            <li class="welcomeTile" tabindex="0" data-help="Export MP4 on the Bumps tab renders the video, then saves it to the server's output folder or downloads it, depending on Storage Mode.">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
+              <p><strong>Export:</strong> save the finished video to your server or download it.</p>
+            </li>
+            <li class="welcomeTile" tabindex="0" data-help="Your exported Bumps go in an announcements collection on your Plex server, which viewers see on their Plex Home.">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M11 8l3 2-3 2z"/></svg>
+              <p><strong>Plex:</strong> add it to your collection so viewers see it on Home.</p>
+            </li>
+          </ul>
+          <p class="welcomeNext">Next, choose where Ahoy keeps your work, then set up your Plex server's brand (name, logo, colors, sign-off) so every Bump looks like yours. You can change any of it later in Settings.</p>
+        </div>
+      </div>
       <p class="hint setupTip">Tip: hover over, tab to, or press and hold any control to see what it does.</p>
       <div class="confirmDialog__actions">
         <button type="button" id="setupBack" class="btn secondary small"

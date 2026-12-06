@@ -325,10 +325,13 @@ export function initBrandUi(deps) {
     back: $('#setupBack'),
     next: $('#setupNext'),
     skip: $('#setupSkip'),
+    logo: $('#setupLogo'),
   };
-  // The storage step reuses the Storage Mode section's summary (with its link); the rest brand the
-  // Plex server viewers watch, so they show the Plex Home illustration.
+  // Welcome carries its intro in its own body. The storage step reuses the Storage Mode section's
+  // summary (with its link); the rest brand the Plex server viewers watch, so they show the Plex
+  // Home illustration.
   const STEPS = [
+    { title: 'Welcome to Ahoy!', node: '#setupWelcome', logo: true },
     { title: 'Storage Mode', summaryFrom: '#storageSummary', node: '#storageBody' },
     {
       title: 'Your Plex server',
@@ -370,7 +373,10 @@ export function initBrandUi(deps) {
     wizard.count.textContent = `Step ${step + 1} of ${STEPS.length}`;
     wizard.title.textContent = s.title;
     if (s.summaryFrom) wizard.summary.replaceChildren(...[...$(s.summaryFrom).childNodes].map((n) => n.cloneNode(true)));
-    else wizard.summary.textContent = s.summary;
+    else wizard.summary.textContent = s.summary || '';
+    wizard.summary.hidden = !wizard.summary.textContent;
+    wizard.root.querySelector('[role=dialog]').setAttribute('aria-describedby', s.summary || s.summaryFrom ? 'setupSummary' : 'welcomeIntro');
+    if (wizard.logo) wizard.logo.hidden = !s.logo;
     if (els.mock) els.mock.hidden = !s.mock;
     renderMock();
     wizard.back.hidden = step === 0;
@@ -378,8 +384,8 @@ export function initBrandUi(deps) {
     wizard.next.textContent = last ? 'Finish' : 'Next';
     refreshStepGate();
     if (s.node === '#storageBody') deps.renderOutputSettings?.();
-    // The storage step is read-first; focusing its folder field would pop that field's help tip on open.
-    const first = s.node === '#storageBody' ? null : node.querySelector('input:not([type=hidden]):not([disabled]), select, button:not([disabled])');
+    // The welcome and storage steps are read-first; focusing their first control would pop its help tip on open.
+    const first = s.node === '#storageBody' || s.node === '#setupWelcome' ? null : node.querySelector('input:not([type=hidden]):not([disabled]), select, button:not([disabled])');
     (first || wizard.title).focus({ preventScroll: true });
   }
 
@@ -411,7 +417,7 @@ export function initBrandUi(deps) {
       setupDone = r.setupDone;
     } catch {}
     if (finished) {
-      deps.onSetupFinished?.(getBrand());
+      deps.onSetupFinished?.(getBrand(), brandAtOpen);
     } else {
       toast('Setup skipped. Reopen it any time from Settings → Run setup.');
     }
@@ -425,11 +431,14 @@ export function initBrandUi(deps) {
     closeWizard({ finished: false });
   }
 
-  function openWizard() {
+  let brandAtOpen = null;
+
+  function openWizard({ atStorage = false } = {}) {
+    brandAtOpen = getBrand();
     renderAll();
     wizard.root.hidden = false;
     document.addEventListener('keydown', onWizardKey);
-    showStep(0);
+    showStep(atStorage ? STEPS.findIndex((x) => x.node === '#storageBody') : 0);
   }
 
   wizard.next.addEventListener('click', () => {
@@ -443,7 +452,7 @@ export function initBrandUi(deps) {
   });
   wizard.back.addEventListener('click', () => showStep(step - 1));
   wizard.skip.addEventListener('click', () => closeWizard({ finished: false }));
-  els.btnRunSetup.addEventListener('click', openWizard);
+  els.btnRunSetup.addEventListener('click', () => openWizard());
 
   function getBrand() {
     if (!saved) return null;

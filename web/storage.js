@@ -620,6 +620,12 @@ export async function setStorageMode(mode, carry = {}) {
   if (Object.keys(patch).length) await api('/api/settings', { method: 'PUT', json: patch });
 }
 
+// Back to first run, on the server (when there is one) and in this browser. Reload afterwards.
+export async function resetSetup() {
+  if (serverFound) await api('/api/settings/reset', { method: 'POST' });
+  localStorage.removeItem(APP_SETTINGS_KEY);
+}
+
 export async function testOutputFolder(outputFolder) {
   return api('/api/settings/test-output', { method: 'POST', json: { outputFolder } });
 }

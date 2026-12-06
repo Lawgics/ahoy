@@ -643,17 +643,31 @@ app.put('/api/settings', express.json({ limit: '256kb' }), (req, res) => withSet
     s.storageMode = body.storageMode;
   }
   // Saving a folder is also its test, so the editor can show the same result as Test.
+  // An empty path clears the saved folder (exports download until a new one is saved).
   let message;
   if (body.outputFolder !== undefined) {
-    const check = await checkOutputFolder(body.outputFolder);
-    if (check.error) { res.status(400).json({ error: check.error }); return; }
-    s.outputFolder = check.folder;
-    message = check.message;
+    if (!String(body.outputFolder || '').trim()) {
+      delete s.outputFolder;
+    } else {
+      const check = await checkOutputFolder(body.outputFolder);
+      if (check.error) { res.status(400).json({ error: check.error }); return; }
+      s.outputFolder = check.folder;
+      message = check.message;
+    }
   }
   s.storageMode = storageMode(s);
   delete s.outputEnabled;
   await writeSettings(s);
   res.json({ settings: await publicSettings(), ...(message ? { message } : {}) });
+}));
+
+// Back to first run: brand, setup progress, Storage Mode and output folder. The Library,
+// templates and exports are separate and stay.
+app.post('/api/settings/reset', (_req, res) => withSettingsLock(async () => {
+  const s = await readSettings();
+  for (const key of ['brand', 'setupDone', 'storageMode', 'outputFolder', 'outputEnabled']) delete s[key];
+  await writeSettings(s);
+  res.json({ settings: await publicSettings() });
 }));
 
 app.post('/api/settings/test-output', express.json(), async (req, res) => {

@@ -87,6 +87,8 @@ const previewFrame = $('#previewFrame');
 const optionTabs = [...document.querySelectorAll('.optionTab')];
 const appNavTabs = [...document.querySelectorAll('.appNavTab')];
 const bumpsActions = $('#bumpsActions');
+const appFooter = $('.appFooter');
+const btnResetSetup = $('#btnResetSetup');
 const exportTitleEl = $('#exportTitle');
 const exportNameHint = $('#exportNameHint');
 const settingsOutputForm = $('#settingsOutputForm');
@@ -261,8 +263,7 @@ function initFontPicker() {
       });
       return;
     }
-    applyBrandStyle(brand);
-    setStatus('Applied your brand font and colors to this bump.');
+    setStatus(describeBrandApply(applyBrandToBump(brand)));
   });
 }
 
@@ -867,6 +868,56 @@ function getColors() {
 function hexToRgba(hex, a) {
   const n = parseInt(String(hex).slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+const EXAMPLE_LOGO_SRC = './assets/example-pirate-dog.png';
+// The brand the bump's cards were last built or updated with, so Apply can find the sign-off
+// and logo cards it put there.
+let bumpBrand = null;
+
+function snapshotBrand(brand) {
+  return brand ? { signOffName: brand.signOffName || '', logoAssetId: brand.logo?.assetId || null } : null;
+}
+
+// Brand font and colors, plus the cards that carry the brand: any card whose text is a previous
+// (or the default) sign-off name gets the new one, and any card showing the example mascot or a
+// previous logo gets the new logo at the same size and position. Other cards are left alone.
+function applyBrandToBump(brand, { previous = [] } = {}) {
+  if (!brand) return { signOffs: 0, logos: 0 };
+  applyBrandStyle(brand);
+  const prev = [...previous, bumpBrand].filter(Boolean).map((b) => (b.logoAssetId !== undefined ? b : snapshotBrand(b)));
+  const names = new Set([DEFAULT_SIGN_OFF_NAME, ...prev.map((b) => b.signOffName)].map((n) => (n || '').trim()).filter(Boolean));
+  const logoIds = new Set(prev.map((b) => b.logoAssetId).filter(Boolean));
+  const newName = (brand.signOffName || '').trim();
+  const hasLogo = !!(brand.logo && brand.logoUrl);
+  let signOffs = 0, logos = 0;
+  for (const card of cards) {
+    if (newName && names.has((card.text || '').trim()) && card.text.trim() !== newName) {
+      card.text = newName;
+      signOffs++;
+    }
+    const img = card.image;
+    if (!hasLogo || !img || img.assetId === brand.logo.assetId) continue;
+    const isExample = !img.assetId && String(img.url || '').includes('example-pirate-dog.png');
+    if (isExample || logoIds.has(img.assetId)) {
+      attachCardImageSource(card, { url: brand.logoUrl, name: brand.logo.name, assetId: brand.logo.assetId }, {
+        scale: getImageScalePct(card), pos: { ...getImagePos(card) },
+      });
+      logos++;
+    }
+  }
+  bumpBrand = snapshotBrand(brand);
+  renderCardsUI();
+  scheduleSaveProject();
+  if (!isPreviewing) redrawIdle();
+  return { signOffs, logos };
+}
+
+function describeBrandApply({ signOffs, logos }) {
+  const parts = ['font and colors'];
+  if (logos) parts.push(`logo (${logos} card${logos === 1 ? '' : 's'})`);
+  if (signOffs) parts.push(`sign-off name (${signOffs} card${signOffs === 1 ? '' : 's'})`);
+  return `Applied your brand ${parts.length === 3 ? `${parts[0]}, ${parts[1]} and ${parts[2]}` : parts.join(' and ')} to this bump.`;
 }
 
 function applyBrandStyle(brand, { save = true } = {}) {
@@ -3132,11 +3183,12 @@ function loadExampleCards() {
       scale: 56, pos: { preset: 'center', x: 0.5, y: 0.5 },
     });
   } else {
-    setCardImageFromUrl(logoCard, './assets/example-pirate-dog.png', 'pirate-dog.png', {
+    setCardImageFromUrl(logoCard, EXAMPLE_LOGO_SRC, 'pirate-dog.png', {
       scale: 56,
       pos: { preset: 'center', x: 0.5, y: 0.5 },
     });
   }
+  bumpBrand = snapshotBrand(brand);
   renderCardsUI();
   if (!isPreviewing) redrawIdle();
   scheduleSaveProject();
@@ -4060,6 +4112,7 @@ function setView(name, { updateHash = true, focus = false } = {}) {
   }
   document.querySelectorAll('.appView').forEach((v) => { v.hidden = v.dataset.view !== name; });
   if (bumpsActions) bumpsActions.hidden = name !== 'bumps';
+  if (appFooter) appFooter.hidden = name !== 'bumps';
   if (updateHash) {
     const hash = name === 'bumps' ? '' : `#/${name}`;
     if (location.hash !== hash) history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
@@ -4215,22 +4268,22 @@ async function renderSettings() {
 settingsOutputForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const value = settingsOutputFolder.value.trim();
-  if (!value) {
-    syncOutputControls();
-    setOutputTestResult('Folder path is required.', false);
-    settingsOutputFolder.focus();
-    return;
-  }
   btnSaveOutputFolder.disabled = true;
   btnTestOutputFolder.disabled = true;
-  setOutputTestResult('Testing…', true);
+  setOutputTestResult(value ? 'Testing…' : '', true);
   try {
     const r = await storage.saveOutputFolder(value);
     serverSettings = r.settings;
     settingsOutputFolder.value = serverSettings.outputFolder || '';
-    setOutputTestResult(r.message, true);
+    if (value) {
+      setOutputTestResult(r.message, true);
+      toast(`Output folder saved. Exports are saved to ${serverSettings.outputFolder}.`);
+    } else {
+      setOutputTestResult('');
+      toast('Output folder cleared. Exports download to your browser until you save a folder.');
+      settingsOutputFolder.focus();
+    }
     syncOutputControls();
-    toast(`Output folder saved. Exports are saved to ${serverSettings.outputFolder}.`);
   } catch (err) {
     setOutputTestResult(err?.message || String(err), false);
     syncOutputControls();
@@ -4238,6 +4291,26 @@ settingsOutputForm?.addEventListener('submit', async (e) => {
     btnSaveOutputFolder.disabled = false;
     btnTestOutputFolder.disabled = false;
   }
+});
+
+const RESET_KEY = 'ahoy-setup-reset';
+
+btnResetSetup?.addEventListener('click', async () => {
+  const ok = await showConfirm(
+    "Your brand (name, logo choice, colors, font and sign-off), Storage Mode and output folder are cleared, and setup opens again as if Ahoy were new. Your Library, templates, exports and current draft are NOT deleted. The page reloads.",
+    { title: 'Reset setup?', confirmLabel: 'Reset setup' },
+  );
+  if (!ok) return;
+  try {
+    clearTimeout(saveProjectTimer);
+    await saveProjectToStorage();
+    await storage.resetSetup();
+  } catch (err) {
+    toast(`Could not reset setup: ${err?.message || err}`, { error: true });
+    return;
+  }
+  try { sessionStorage.setItem(RESET_KEY, '1'); } catch {}
+  location.replace(location.pathname + location.search);
 });
 
 btnTestOutputFolder?.addEventListener('click', async () => {
@@ -4306,7 +4379,7 @@ function initBrand() {
     addFontsFromChoice: (anchor) => chooseFont(anchor, { setTextStyle: false }),
     renderOutputSettings: () => renderSettings(),
     storageStepBlocked: outputFolderMissing,
-    onSetupFinished(brand) {
+    onSetupFinished(brand, before) {
       if (!brand) {
         toast('Setup finished. Add your brand any time in Settings → Brand.');
         return;
@@ -4315,8 +4388,11 @@ function initBrand() {
         ms: 9000,
         action: {
           label: 'Apply to this bump',
-          onClick: () => { applyBrandStyle(brand); setView('bumps'); },
-          help: 'Also give the bump you have open your brand font and colors. Its cards and media are not changed.',
+          onClick: () => {
+            setView('bumps');
+            setStatus(describeBrandApply(applyBrandToBump(brand, { previous: [before] })));
+          },
+          help: 'Also give the bump you have open your brand: font and colors, your logo in place of the example mascot or your old logo, and your sign-off name in place of the old one. Other cards and media are not changed.',
         },
       });
     },
@@ -4342,6 +4418,7 @@ async function initApp() {
 
   await brandUi.load();
   const restored = await loadProjectFromStorage();
+  if (restored) bumpBrand = snapshotBrand(brandUi.getBrand());
   if (!restored) {
     loadExampleCards();
     const brand = brandUi.getBrand();
@@ -4367,11 +4444,14 @@ async function initApp() {
   if (switched) {
     toast(storage.isServer() ? 'Switched to Ahoy server.' : 'Switched to Browser only.');
     if (switched === 'wizard') {
-      brandUi.openWizard();
+      brandUi.openWizard({ atStorage: true });
       return;
     }
     setView('settings');
   }
+  let reset = false;
+  try { reset = !!sessionStorage.getItem(RESET_KEY); sessionStorage.removeItem(RESET_KEY); } catch {}
+  if (reset) toast('Setup was reset. Your Library, templates and exports are still here.');
   if (brandUi.needsFirstRun()) {
     brandUi.openWizard();
     return;

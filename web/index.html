@@ -447,6 +447,32 @@
           data-help="Open the first-time setup again, to walk through storage and your brand step by step.">Run setup</button>
       </div>
       <p class="sectionSummary">Your server's identity: name, logo, colors, font and sign-off. New bumps start with these colors and font, and they'll be used for posters and the collection (never for this app). Changes save automatically.</p>
+      <div id="brandMockSlot" class="brandMockSlot">
+        <div id="plexMock" class="plexMock" tabindex="0"
+          data-help="Illustration, not a real screenshot: how your announcements collection might look on a viewer's Plex Home, using your server name, colors, logo, font and sign-off. Plex's own layout varies by app.">
+          <div class="plexMockScreen" aria-hidden="true">
+            <div class="plexMockTop"><span class="plexMockNav"></span><span class="plexMockWordmark">ple<span>x</span></span><span class="plexMockTag">Illustration</span></div>
+            <div class="plexMockRowTitle"><span id="plexMockCollection"></span><span class="plexMockMore">›</span></div>
+            <div class="plexMockRow">
+              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
+              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
+              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+            </div>
+            <div class="plexMockRowTitle plexMockRowTitle-dim"><span>Continue Watching</span></div>
+            <div class="plexMockRow plexMockRow-dim">
+              <div class="plexMockPoster plexMockPoster-other"></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+              <div class="plexMockPoster plexMockPoster-other"></div>
+            </div>
+          </div>
+        </div>
+      </div>
       <p id="brandStatus" class="hint brandStatus" aria-live="polite"></p>
 
       <div class="brandGroup" id="brandGroupIdentity">
@@ -566,30 +592,7 @@
           data-help="Close setup without finishing. Everything you've entered so far is kept; reopen it any time from Settings → Run setup.">Skip setup</button>
       </div>
       <p id="setupSummary" class="sectionSummary"></p>
-      <div id="plexMock" class="plexMock" tabindex="0" hidden
-        data-help="Illustration, not a real screenshot: how your announcements collection might look on a viewer's Plex Home, using your server name, colors, logo, font and sign-off. Plex's own layout varies by app.">
-        <div class="plexMockScreen" aria-hidden="true">
-          <div class="plexMockTop"><span class="plexMockNav"></span><span class="plexMockWordmark">ple<span>x</span></span><span class="plexMockTag">Illustration</span></div>
-          <div class="plexMockRowTitle"><span id="plexMockCollection"></span><span class="plexMockMore">›</span></div>
-          <div class="plexMockRow">
-            <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
-            <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
-            <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-          </div>
-          <div class="plexMockRowTitle plexMockRowTitle-dim"><span>Continue Watching</span></div>
-          <div class="plexMockRow plexMockRow-dim">
-            <div class="plexMockPoster plexMockPoster-other"></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-            <div class="plexMockPoster plexMockPoster-other"></div>
-          </div>
-        </div>
-      </div>
+      <div id="setupMockSlot" class="setupMockSlot"></div>
       <div id="setupBody" class="setupBody"></div>
       <div class="setupStash" hidden>
         <div id="setupWelcome" class="setupWelcome">

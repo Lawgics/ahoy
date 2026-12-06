@@ -33,6 +33,7 @@ export function initBrandUi(deps) {
     choiceMenu: $('#choiceMenu'),
     mock: $('#plexMock'),
     mockCollection: $('#plexMockCollection'),
+    mockHome: $('#brandMockSlot'),
   };
 
   // null until something is saved; the editor treats that as "no brand".
@@ -326,6 +327,7 @@ export function initBrandUi(deps) {
     next: $('#setupNext'),
     skip: $('#setupSkip'),
     logo: $('#setupLogo'),
+    mockSlot: $('#setupMockSlot'),
   };
   // Welcome carries its intro in its own body. The storage step reuses the Storage Mode section's
   // summary (with its link); the rest brand the Plex server viewers watch, so they show the Plex
@@ -355,7 +357,16 @@ export function initBrandUi(deps) {
   let step = 0;
   let moved = null;
 
+  // One illustration: it lives at the top of Settings → Brand and is borrowed by the wizard's
+  // brand steps.
+  function placeMock(inWizard) {
+    if (!els.mock) return;
+    const home = inWizard ? wizard.mockSlot : els.mockHome;
+    if (home && els.mock.parentElement !== home) home.append(els.mock);
+  }
+
   function restoreMoved() {
+    placeMock(false);
     if (!moved) return;
     moved.marker.replaceWith(moved.node);
     moved = null;
@@ -377,7 +388,7 @@ export function initBrandUi(deps) {
     wizard.summary.hidden = !wizard.summary.textContent;
     wizard.root.querySelector('[role=dialog]').setAttribute('aria-describedby', s.summary || s.summaryFrom ? 'setupSummary' : 'welcomeIntro');
     if (wizard.logo) wizard.logo.hidden = !s.logo;
-    if (els.mock) els.mock.hidden = !s.mock;
+    placeMock(!!s.mock);
     renderMock();
     wizard.back.hidden = step === 0;
     const last = step === STEPS.length - 1;

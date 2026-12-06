@@ -1242,6 +1242,8 @@ ul.settingsLead li::marker{ color:var(--muted); }
 }
 .settingsComingSoon .sectionSummary{ margin-bottom:0; }
 .brandStatus{ margin:-4px 0 10px; }
+.brandMockSlot{ margin:0 0 12px; }
+.brandMockSlot .plexMock{ margin:0; }
 .brandGroup{ border-top:1px solid var(--border); padding-top:14px; margin-top:14px; }
 .brandGroup h3{ margin:0 0 10px; font-size:13px; color:#fff; }
 .brandGroup > label{ margin-top:10px; }

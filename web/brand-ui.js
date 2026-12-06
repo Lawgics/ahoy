@@ -9,7 +9,7 @@ import {
 const $ = (sel) => document.querySelector(sel);
 const SAVE_DELAY_MS = 500;
 
-// deps: { chooseMedia, fillFontSelect, defaultFontStack, addFontsFromChoice, onBrandChanged, renderOutputSettings }
+// deps: { chooseMedia, fillFontSelect, defaultFontStack, addFontsFromChoice, onBrandChanged, renderOutputSettings, storageStepBlocked }
 export function initBrandUi(deps) {
   const els = {
     status: $('#brandStatus'),
@@ -31,6 +31,8 @@ export function initBrandUi(deps) {
     signOffName: $('#brandSignOffName'),
     btnRunSetup: $('#btnRunSetup'),
     choiceMenu: $('#choiceMenu'),
+    mock: $('#plexMock'),
+    mockCollection: $('#plexMockCollection'),
   };
 
   // null until something is saved; the editor treats that as "no brand".
@@ -51,6 +53,30 @@ export function initBrandUi(deps) {
 
   function renderCollectionPreview() {
     els.collectionPreview.textContent = resolveCollectionTitle(els.collectionTitle.value, els.serverName.value);
+    renderMock();
+  }
+
+  const MOCK_TITLES = ['Server maintenance', 'Movie night', 'Welcome aboard'];
+
+  // Illustration only: the announcements collection on a viewer's Plex Home, in the brand's look.
+  function renderMock() {
+    if (!els.mock) return;
+    els.mockCollection.textContent = resolveCollectionTitle(els.collectionTitle.value, els.serverName.value || 'The Pirate Ship');
+    const font = brand.fontFamily || deps.defaultFontStack;
+    const sign = brand.signOffName || 'Captain Petra';
+    for (const [i, poster] of els.mock.querySelectorAll('.plexMockPoster-brand').entries()) {
+      poster.style.background = brand.colors.background;
+      poster.style.color = brand.colors.text;
+      poster.style.fontFamily = font;
+      poster.style.borderBottomColor = brand.colors.accent;
+      const art = poster.querySelector('.plexMockArt');
+      const img = document.createElement('img');
+      img.src = brand.logo && logoUrl ? logoUrl : './assets/example-pirate-dog.png';
+      img.alt = '';
+      art.replaceChildren(img);
+      poster.querySelector('.plexMockPosterTitle').textContent = MOCK_TITLES[i % MOCK_TITLES.length];
+      poster.querySelector('.plexMockPosterSign').textContent = sign;
+    }
   }
 
   function renderLogo() {
@@ -71,6 +97,7 @@ export function initBrandUi(deps) {
         : 'No logo or mascot';
     }
     els.btnLogoClear.hidden = !brand.logo;
+    renderMock();
   }
 
   function renderPalette() {
@@ -93,6 +120,7 @@ export function initBrandUi(deps) {
   function renderColors() {
     for (const [role, key] of Object.entries(colorFields)) els[key].value = brand.colors[role];
     els.btnColorsReset.disabled = !brand.palette.length || !brand.colorsCustom;
+    renderMock();
   }
 
   function refreshFontSelect() {
@@ -151,6 +179,7 @@ export function initBrandUi(deps) {
       brand[f] = els[f].value.trim();
       if (f === 'collectionTitle' && !brand[f]) brand[f] = DEFAULT_COLLECTION_TITLE;
       renderCollectionPreview();
+      if (f === 'signOffName') renderMock();
       scheduleSave();
     });
   }
@@ -160,6 +189,7 @@ export function initBrandUi(deps) {
       brand.colors[role] = els[key].value;
       brand.colorsCustom = true;
       els.btnColorsReset.disabled = !brand.palette.length;
+      renderMock();
       scheduleSave();
     });
   }
@@ -175,6 +205,7 @@ export function initBrandUi(deps) {
 
   els.font.addEventListener('change', () => {
     brand.fontFamily = els.font.value;
+    renderMock();
     scheduleSave();
   });
 
@@ -183,6 +214,7 @@ export function initBrandUi(deps) {
     if (!font) return;
     brand.fontFamily = font.stack;
     refreshFontSelect();
+    renderMock();
     scheduleSave();
     toast(`${font.name} is now your brand font.`);
   });
@@ -294,26 +326,27 @@ export function initBrandUi(deps) {
     next: $('#setupNext'),
     skip: $('#setupSkip'),
   };
+  // The storage step reuses the Storage Mode section's summary (with its link); the rest brand the
+  // Plex server viewers watch, so they show the Plex Home illustration.
   const STEPS = [
+    { title: 'Storage Mode', summaryFrom: '#storageSummary', node: '#storageBody' },
     {
-      title: 'Where your work is kept',
-      summary: 'ahoy checked how it is running. Here is where your work is stored and what that means.',
-      node: '#storageBody',
-    },
-    {
-      title: 'Your server',
-      summary: "Name your server. It's used in your announcements collection title.",
+      title: 'Your Plex server',
+      summary: "This brands the Plex server your viewers watch, not the Ahoy server. Name it; the name goes in the title of the announcements collection they see on Plex Home.",
       node: '#brandGroupIdentity',
+      mock: true,
     },
     {
       title: 'Logo and colors',
-      summary: 'Add your logo or mascot. ahoy picks colors from it for your bumps and posters; change any of them.',
+      summary: 'Add your Plex server\'s logo or mascot. Ahoy picks colors from it for the bumps and posters your viewers see; change any of them.',
       node: '#brandGroupLook',
+      mock: true,
     },
     {
       title: 'Font and sign-off',
-      summary: 'Pick the font new bumps start with, and how you sign off your announcements.',
+      summary: 'Pick the font your announcements start with, and the name your viewers see at the end of them.',
       node: '#brandGroupType',
+      mock: true,
     },
   ];
   let step = 0;
@@ -336,17 +369,36 @@ export function initBrandUi(deps) {
     moved = { node, marker };
     wizard.count.textContent = `Step ${step + 1} of ${STEPS.length}`;
     wizard.title.textContent = s.title;
-    wizard.summary.textContent = s.summary;
+    if (s.summaryFrom) wizard.summary.replaceChildren(...[...$(s.summaryFrom).childNodes].map((n) => n.cloneNode(true)));
+    else wizard.summary.textContent = s.summary;
+    if (els.mock) els.mock.hidden = !s.mock;
+    renderMock();
     wizard.back.hidden = step === 0;
     const last = step === STEPS.length - 1;
     wizard.next.textContent = last ? 'Finish' : 'Next';
-    setHelp(wizard.next, last
-      ? 'Finish setup. Everything is saved; change it any time in Settings.'
-      : 'Go to the next step. Changes are already saved.');
+    refreshStepGate();
     if (s.node === '#storageBody') deps.renderOutputSettings?.();
     // The storage step is read-first; focusing its folder field would pop that field's help tip on open.
     const first = s.node === '#storageBody' ? null : node.querySelector('input:not([type=hidden]):not([disabled]), select, button:not([disabled])');
     (first || wizard.title).focus({ preventScroll: true });
+  }
+
+  function stepBlocked() {
+    return !wizard.root.hidden && STEPS[step].node === '#storageBody' && !!deps.storageStepBlocked?.();
+  }
+
+  // Ahoy server mode can't move on without a saved output folder. Next stays focusable (so its
+  // tooltip still explains why) but does nothing.
+  function refreshStepGate() {
+    const blocked = stepBlocked();
+    const last = step === STEPS.length - 1;
+    wizard.next.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+    wizard.next.classList.toggle('btn-blocked', blocked);
+    setHelp(wizard.next, blocked
+      ? 'Save an output folder first, or choose Browser only if you don\'t want to set up the server.'
+      : last
+        ? 'Finish setup. Everything is saved; change it any time in Settings.'
+        : 'Go to the next step. Changes are already saved.');
   }
 
   async function closeWizard({ finished }) {
@@ -368,6 +420,7 @@ export function initBrandUi(deps) {
   function onWizardKey(e) {
     if (e.key !== 'Escape' || wizard.root.hidden) return;
     if (!document.querySelector('#assetPicker')?.hidden || !els.choiceMenu.hidden || !document.querySelector('#sourceMenu')?.hidden) return;
+    if (!document.querySelector('#confirmDialog')?.hidden) return;
     e.preventDefault();
     closeWizard({ finished: false });
   }
@@ -380,6 +433,11 @@ export function initBrandUi(deps) {
   }
 
   wizard.next.addEventListener('click', () => {
+    if (stepBlocked()) {
+      refreshStepGate();
+      document.querySelector('#settingsOutputFolder')?.focus();
+      return;
+    }
     if (step < STEPS.length - 1) showStep(step + 1);
     else closeWizard({ finished: true });
   });
@@ -410,6 +468,8 @@ export function initBrandUi(deps) {
     refreshFontSelect,
     needsFirstRun: () => !setupDone && !saved,
     openWizard,
+    flush,
+    refreshStepGate,
     isWizardOpen: () => !wizard.root.hidden,
     onFontDeleted(stack) {
       if (brand.fontFamily !== stack) return;

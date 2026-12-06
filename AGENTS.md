@@ -4,9 +4,9 @@ Start here, then read **`docs/WORKFLOW.md`** for full development and deployment
 
 ## Quick reference
 
-- **Repo:** Plex announcement bump maker (Adult Swim style)
-- **Prod image:** `ghcr.io/lawgics/ahoy-bump-maker:latest` (branch `main`)
-- **Dev image:** `ghcr.io/lawgics/ahoy-bump-maker:dev` (branch `dev`)
+- **Repo:** `Lawgics/ahoy` — Ahoy, a Plex announcement bump maker (Adult Swim style). The product name is "Ahoy"; the "!" appears only in the logo.
+- **Prod image:** `ghcr.io/lawgics/ahoy:latest` (branch `main`)
+- **Dev image:** `ghcr.io/lawgics/ahoy:dev` (branch `dev`)
 - **Local dev:** `web/` + `py -m http.server 1234`
 - **Cursor rule:** `.cursor/rules/ahoy-workflow.mdc`
 

@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>[ahoy]</title>
+  <title>Ahoy</title>
 
-  <link rel="icon" href="./assets/ahoy-mark.svg?v=2" type="image/svg+xml">
+  <link rel="icon" href="./assets/ahoy-mark.svg?v=3" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/ahoy-icon-180.png?v=3">
 
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <img class="brandLogo" src="./assets/ahoy-logo.svg?v=2" alt="[ahoy]" width="160" height="40" />
+      <img class="brandLogo" src="./assets/ahoy-logo.svg?v=3" alt="Ahoy" width="118" height="40" />
     </div>
 
     <nav class="appNav" role="tablist" aria-label="Sections">
@@ -23,7 +24,7 @@
       <button type="button" class="appNavTab" role="tab" data-view="collection" aria-controls="view-collection"
         data-help="Coming soon: your Plex collection and the bumps made for it.">Collection</button>
       <button type="button" class="appNavTab" role="tab" data-view="settings" aria-controls="view-settings"
-        data-help="Open Settings: where ahoy stores your work, your brand, and upcoming integrations.">Settings</button>
+        data-help="Open Settings: where Ahoy stores your work, your brand, and upcoming integrations.">Settings</button>
     </nav>
 
     <div class="actions" id="bumpsActions">
@@ -83,7 +84,7 @@
         </div>
         <div class="stageMeta"><span id="metaDuration">0.00s</span></div>
       </div>
-      <p class="sectionSummary stageSummary">Shows the selected card as it will export. Drag text or images to place them; double-click text to edit it.</p>
+      <p class="sectionSummary stageSummary" id="stageSummary">Shows the selected card as it will export. Drag text or images to place them; double-click text to edit it.</p>
 
       <div class="mediaFrame">
         <div class="previewStack">
@@ -344,7 +345,7 @@
       <div id="libTemplateMigrate" class="libNotice" hidden>
         <span id="libTemplateMigrateText"></span>
         <button type="button" id="btnLibMigrateTemplates" class="btn small"
-          data-help="Copy the templates saved only in this browser to the ahoy server, so they show up on every device.">Import to server</button>
+          data-help="Copy the templates saved only in this browser to the Ahoy server, so they show up on every device.">Import to server</button>
       </div>
       <ul id="libTemplates" class="libList"></ul>
       <p id="libTemplatesEmpty" class="hint" hidden>No templates yet. Use Templates → Save as… in Bumps.</p>
@@ -370,64 +371,70 @@
   <main id="view-settings" class="appView appPage" data-view="settings" role="tabpanel" hidden>
     <section class="panel panelBottom settingsSection" id="storageSection">
       <div class="settingsHeader">
-        <h2>Ahoy server</h2>
+        <h2>Storage Mode</h2>
       </div>
-      <p class="sectionSummary">Where ahoy keeps your work. It's detected automatically: with the ahoy server everything is stored in one place for every browser and device; without it, it stays in this browser.
-        <a href="https://github.com/Lawgics/ahoy-bump-maker#ways-to-run-ahoy" target="_blank" rel="noopener"
-          data-help="Open the README's &quot;Ways to run ahoy&quot;: Docker, the Node server, or a plain web server, with setup steps for Windows, Mac and Linux (new tab).">Ways to run ahoy</a></p>
+      <p class="sectionSummary" id="storageSummary">Where Ahoy keeps your work. It's detected automatically: with the Ahoy server everything is stored in one place for every browser and device; without it, it stays in this browser.
+        <a href="https://github.com/Lawgics/ahoy#ways-to-run-ahoy" target="_blank" rel="noopener"
+          data-help="Open the README's &quot;Ways to run Ahoy&quot;: Docker, the Node server, or a plain web server, with setup steps for Windows, Mac and Linux (new tab).">Ways to run Ahoy</a></p>
       <div id="storageBody">
         <p id="storageStatus" class="storageStatus" role="status"></p>
-        <div class="storageModes">
+        <div class="storageModes" role="radiogroup" aria-label="Storage Mode">
           <div class="storageMode" id="storageModeBrowser" data-mode="browser">
-            <h3>Browser only <span class="storageCurrent" hidden>Current</span></h3>
-            <ul>
-              <li>Drafts, Library, templates and fonts live in this browser.</li>
-              <li>Exports download to your computer, and so do templates when you export them.</li>
-            </ul>
-            <p class="storageWarning"><strong>Clearing site data, using a private window, or switching browsers or devices loses everything.</strong> Download your templates (Library → Templates → Export) as backups.</p>
+            <label class="storageModeHead">
+              <input type="radio" name="storageMode" value="browser" aria-describedby="storageModeBrowserInfo"
+                data-help="Keep everything in this browser: drafts, Library, templates, fonts and your brand. Exports download to your computer. Switching reloads the page." />
+              <span class="storageModeTitle">Browser only</span>
+              <span class="storageCurrent" hidden>Current</span>
+            </label>
+            <div id="storageModeBrowserInfo">
+              <ul>
+                <li>Drafts, Library, templates and fonts live in this browser.</li>
+                <li>Exports download to your computer, and so do templates when you export them.</li>
+              </ul>
+              <p class="storageWarning"><strong>Clearing site data, using a private window, or switching browsers or devices loses everything.</strong> Download your templates (Library → Templates → Export) as backups.</p>
+            </div>
           </div>
           <div class="storageMode" id="storageModeServer" data-mode="server">
-            <h3>Ahoy server <span class="storageCurrent" hidden>Current</span></h3>
-            <ul>
-              <li>Library, templates and exports are stored on the server and shared across browsers and devices.</li>
-              <li>Exports can be saved straight to a folder on the server.</li>
-            </ul>
-            <p class="storageSetup" id="storageServerSetup">Set it up with
-              <a href="https://github.com/Lawgics/ahoy-bump-maker#docker" target="_blank" rel="noopener"
-                data-help="Open the README's Docker setup: compose file, data volume and output folder mount, for Windows, Mac and Linux (new tab).">Docker</a> or the
-              <a href="https://github.com/Lawgics/ahoy-bump-maker#node-server" target="_blank" rel="noopener"
-                data-help="Open the README's Node server setup: install Node and ffmpeg, npm install, environment variables and start, for Windows, Mac and Linux (new tab).">Node server</a>.</p>
+            <label class="storageModeHead">
+              <input type="radio" name="storageMode" value="server" aria-describedby="storageModeServerInfo"
+                data-help="Keep the Library, templates, exports and your brand on the Ahoy server, shared by every browser and device. Exports are saved to the output folder below. Switching reloads the page." />
+              <span class="storageModeTitle">Ahoy server</span>
+              <span class="storageCurrent" hidden>Current</span>
+            </label>
+            <div id="storageModeServerInfo">
+              <ul>
+                <li>Library, templates and exports are stored on the server and shared across browsers and devices.</li>
+                <li>Exports are saved to the output folder on the server; a folder path is required.</li>
+              </ul>
+              <p class="storageSetup" id="storageServerSetup" hidden>No Ahoy server was detected, so this mode isn't available. Set one up with
+                <a href="https://github.com/Lawgics/ahoy#docker" target="_blank" rel="noopener"
+                  data-help="Open the README's Docker setup: compose file, data volume and output folder mount, for Windows, Mac and Linux (new tab).">Docker</a> or the
+                <a href="https://github.com/Lawgics/ahoy#node-server" target="_blank" rel="noopener"
+                  data-help="Open the README's Node server setup: install Node and ffmpeg, npm install, environment variables and start, for Windows, Mac and Linux (new tab).">Node server</a>.</p>
+            </div>
           </div>
         </div>
 
         <section class="settingsSubsection" id="outputSection" hidden>
           <h3>Output folder</h3>
           <div id="settingsOutputBody">
-            <p class="sectionSummary">Save exports straight to a folder on the server, as <code>&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>, instead of downloading them.</p>
-            <form id="settingsOutputForm" class="settingsRow">
+            <p class="sectionSummary">Exports are saved to this folder on the server as <code>&lt;Title&gt; (&lt;Year&gt;)/&lt;Title&gt; (&lt;Year&gt;).mp4</code>.</p>
+            <form id="settingsOutputForm" class="settingsRow" novalidate>
               <label class="settingsField">
                 Folder path
-                <input id="settingsOutputFolder" type="text" autocomplete="off" spellcheck="false" aria-describedby="settingsOutputRequired"
-                  data-help="The folder as the ahoy server sees it: /output (or a folder inside it) in Docker, or a folder inside OUTPUT_DIR with the Node server. A relative path such as &quot;bumps&quot; is placed inside it. A copy of every export is still kept under Library → Exports." />
+                <input id="settingsOutputFolder" type="text" autocomplete="off" spellcheck="false" aria-describedby="settingsOutputRequired settingsOutputTest"
+                  data-help="Required. The folder as the Ahoy server sees it: /output (or a folder inside it) in Docker, or a folder inside OUTPUT_DIR with the Node server. A relative path such as &quot;bumps&quot; is placed inside it. A copy of every export is still kept under Library → Exports." />
               </label>
               <div class="settingsActions">
                 <button type="submit" id="btnSaveOutputFolder" class="btn small"
-                  data-help="Check the folder and save it. Exports go there while the switch is on.">Save</button>
+                  data-help="Test the folder and save it if it passes. From then on, exports are saved there.">Save</button>
                 <button type="button" id="btnTestOutputFolder" class="btn small secondary"
                   data-help="Check the folder is inside the server's output folder, exists or can be created, and is writable, without saving anything.">Test</button>
               </div>
             </form>
-            <p id="settingsOutputRequired" class="hint settingsStatus-error" hidden>Folder path is required</p>
-            <p id="settingsOutputTest" class="hint" hidden></p>
-            <div class="settingsSwitchRow">
-              <label class="settingsSwitch">
-                <input id="settingsOutputEnabled" type="checkbox" role="switch" aria-describedby="settingsOutputStatus"
-                  data-help="Turn on to save exports to the folder above instead of downloading them. Off: exports download to your browser." />
-                <span class="settingsSwitchTrack" aria-hidden="true"></span>
-                <span class="settingsSwitchLabel">Save exports to the folder</span>
-              </label>
-              <p id="settingsOutputStatus" class="hint settingsStatusLabel" role="status"></p>
-            </div>
+            <p id="settingsOutputRequired" class="hint settingsStatus-error" hidden>Folder path is required. Don't want to set up the server's output folder? Choose Browser only above.</p>
+            <p id="settingsOutputTest" class="hint" role="status" hidden></p>
+            <p id="settingsOutputStatus" class="hint settingsStatusLabel" role="status"></p>
           </div>
         </section>
       </div>
@@ -443,7 +450,7 @@
       <p id="brandStatus" class="hint brandStatus" aria-live="polite"></p>
 
       <div class="brandGroup" id="brandGroupIdentity">
-        <h3>Server</h3>
+        <h3>Plex server</h3>
         <div class="grid2">
           <label>
             Server name
@@ -549,6 +556,30 @@
           data-help="Close setup without finishing. Everything you've entered so far is kept; reopen it any time from Settings → Run setup.">Skip setup</button>
       </div>
       <p id="setupSummary" class="sectionSummary"></p>
+      <div id="plexMock" class="plexMock" tabindex="0" hidden
+        data-help="Illustration, not a real screenshot: how your announcements collection might look on a viewer's Plex Home, using your server name, colors, logo, font and sign-off. Plex's own layout varies by app.">
+        <div class="plexMockScreen" aria-hidden="true">
+          <div class="plexMockTop"><span class="plexMockNav"></span><span class="plexMockWordmark">ple<span>x</span></span><span class="plexMockTag">Illustration</span></div>
+          <div class="plexMockRowTitle"><span id="plexMockCollection"></span><span class="plexMockMore">›</span></div>
+          <div class="plexMockRow">
+            <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
+            <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
+            <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+          </div>
+          <div class="plexMockRowTitle plexMockRowTitle-dim"><span>Continue Watching</span></div>
+          <div class="plexMockRow plexMockRow-dim">
+            <div class="plexMockPoster plexMockPoster-other"></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+            <div class="plexMockPoster plexMockPoster-other"></div>
+          </div>
+        </div>
+      </div>
       <div id="setupBody" class="setupBody"></div>
       <p class="hint setupTip">Tip: hover over, tab to, or press and hold any control to see what it does.</p>
       <div class="confirmDialog__actions">

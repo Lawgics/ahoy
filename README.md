@@ -1,4 +1,11 @@
-# [ahoy] — ahoy-bump-maker
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/assets/ahoy-logo.svg">
+    <img src="web/assets/ahoy-logo-light.svg" alt="Ahoy!" width="300">
+  </picture>
+</p>
+
+# Ahoy
 
 **Short Adult Swim–style videos for your Plex users — announcements, how-tos, and more.**
 
@@ -10,7 +17,7 @@ Self-hosted Plex admins often struggle to reach everyone on the server:
 - **Discord** only works if every viewer actually uses it
 - **Email** gets ignored or lost
 
-Your users already open Plex to watch something. **[ahoy]** lets you meet them there — create simple Adult Swim–style bump videos for whatever you need to say: maintenance windows, library updates, new features, or a quick how-to (e.g. screenshots + short text walking someone through Watchlisting so they can request titles from you). Export an MP4 and deliver it on Plex as a **pre-roll** or a pinned **home screen** collection.
+Your users already open Plex to watch something. **Ahoy** lets you meet them there — create simple Adult Swim–style bump videos for whatever you need to say: maintenance windows, library updates, new features, or a quick how-to (e.g. screenshots + short text walking someone through Watchlisting so they can request titles from you). Export an MP4 and deliver it on Plex as a **pre-roll** or a pinned **home screen** collection.
 
 ## See it in action
 
@@ -24,16 +31,16 @@ _App walkthrough (screen recording) coming soon._
 
 ## What you can do
 
-[ahoy] is a small browser app — no video editor to learn. You build a short bump slide-by-slide, preview it, and download an MP4 for Plex.
+Ahoy is a small browser app — no video editor to learn. You build a short bump slide-by-slide, preview it, and download an MP4 for Plex.
 
-- **Set up your brand once** — The first time you open [ahoy], a short setup shows where your work is kept (**Ahoy server** or **Browser only**) and walks you through your **Brand** (server name, logo, colors, font, sign-off). Skip it if you like and reopen it any time from **Settings → Run setup**.
+- **Set up your brand once** — The first time you open Ahoy, a short setup shows where your work is kept (**Ahoy server** or **Browser only**) and walks you through your **Brand** (server name, logo, colors, font, sign-off). Skip it if you like and reopen it any time from **Settings → Run setup**.
 - **Create a multi-part bump** — Add cards (like slides). Each card shows for a few seconds, one after another — perfect for "hey everyone" → the news → a sign-off, or step-by-step how-tos.
 - **Use text, images, or both** — Type your message, add a logo, screenshot, or photo, or combine them on the same card (e.g. a UI screenshot + a one-line tip).
 - **Teach a quick workflow** — Drop screenshots onto cards and walk users through a process in the same format as an announcement — no full video editor required.
 - **Control timing** — Set how long each card stays on screen. Not sure? Click the **Suggested** time under Seconds and it picks a readable length based on the card's word and character count.
 - **Style text per card** — Set a default font under **Text style**, then override font or size on individual cards (e.g. a quiet sign-off on the last card).
 - **Keep everything in a Library** — The **Library** tab holds your images and logos, audio, background images/videos, and fonts, plus saved templates and past exports. Browse, filter, rename, delete, or drag in a batch of files at once. Every upload button in the editor offers **Upload from computer** or **Choose from library**, and anything you upload from your computer lands in the Library automatically. In Docker it's all saved on the server; when running from source with a plain static server it's saved in your browser.
-- **Brand colors and font** — In **Settings → Brand**, add your logo or mascot (from your computer or the Library) and [ahoy] picks a background, text, and accent color from it. Click a swatch or a color box to change any of them, or **Reset to logo colors**. Pick a default font (including your own), and set your server name (e.g. `The Pirate Ship`), collection title (default `Welcome to {server}`), and sign-off name (e.g. `Captain Petra`, the default; used on the last card of the example and on posters later). New bumps start with your brand colors and font; existing drafts are left alone, and **Apply brand** under **Text style** restyles the open bump. Brand colors only affect your videos and posters, not the app itself.
+- **Brand colors and font** — In **Settings → Brand**, add your logo or mascot (from your computer or the Library) and Ahoy picks a background, text, and accent color from it. Click a swatch or a color box to change any of them, or **Reset to logo colors**. Pick a default font (including your own), and set your server name (e.g. `The Pirate Ship`), collection title (default `Welcome to {server}`), and sign-off name (e.g. `Captain Petra`, the default; used on the last card of the example and on posters later). New bumps start with your brand colors and font; existing drafts are left alone, and **Apply brand** under **Text style** restyles the open bump. Brand colors only affect your videos and posters, not the app itself.
 - **Help everywhere** — Every section has a one-line summary under its title, and every button and field explains what it does: hover over it, tab to it, or press and hold it on a touchscreen.
 - **Use your own fonts** — **Add font** (TTF, OTF, WOFF, WOFF2) under **Text style**. Fonts show up under **Your fonts** in every font menu, previewed in their own typeface, and render in the preview and exported MP4.
 - **Position everything visually** — Click a card, then drag text and images in the preview until the layout looks right. No coordinate math.
@@ -41,14 +48,14 @@ _App walkthrough (screen recording) coming soon._
 - **Choose output size and name** — **Output** sets the export **Title** (files are named `Title (Year).mp4` using the current year), resolution, and FPS; font size scales automatically when you change resolution.
 - **Preview the full video** — Hit **Preview** to watch the whole bump; a progress bar shows how far you are.
 - **Export an MP4** — One click downloads a file you can drop into Plex pre-rolls, NeXroll, or a media folder. Each export is also kept under **Library → Exports** to re-download later. After export you can play the result in the app, then go back to editing.
-- **Save exports to a folder** — With the [ahoy server](#ways-to-run-ahoy), turn on **Settings → Ahoy server → Output folder** and enter a folder the server can write to (**Test** checks it). Exports are then saved to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4` instead of downloading (grab a copy anytime from **Library → Exports**). Existing files are never overwritten: a second export with the same name becomes `<Title> 2 (<Year>)`, then `3`, and so on.
+- **Save exports to a folder** — With the [Ahoy server](#ways-to-run-ahoy) in **Ahoy server** mode, enter a folder the server can write to under **Settings → Storage Mode → Output folder** and click **Save** (it's tested first; **Test** checks without saving). Exports are then saved to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4` instead of downloading (grab a copy anytime from **Library → Exports**). Existing files are never overwritten: a second export with the same name becomes `<Title> 2 (<Year>)`, then `3`, and so on.
 - **Pick up where you left off** — Your work saves automatically in the browser while you edit.
 - **Save templates** — Use **Templates** in the top bar to save a reusable deck (greeting, logo, sign-off, music, and more) and load it for the next video. Manage them in **Library → Templates**; **Export** makes a single file that includes the template's images, audio, background, and fonts, and **Import template** brings it back on any install.
 - **Preview media** — Play audio and check background files in the editor before you export.
 
-## Ways to run ahoy
+## Ways to run Ahoy
 
-[ahoy] has two parts: the **editor**, which runs in your web browser, and the optional **ahoy server**, which stores your Library, templates, and exports in one place for every browser and device, makes MP4s reliably, and can save exports straight into a folder (such as one Plex reads). [ahoy] detects which mode it's in automatically; **Settings → Ahoy server** shows the current mode.
+Ahoy has two parts: the **editor**, which runs in your web browser, and the optional **Ahoy server**, which stores your Library, templates, and exports in one place for every browser and device, makes MP4s reliably, and can save exports straight into a folder (such as one Plex reads). Ahoy detects the server automatically. **Settings → Storage Mode** shows the current mode; when a server is running you can also choose **Browser only** there (each browser keeps its own work and exports download) if you don't want to set up the output folder.
 
 There are three ways to run it:
 
@@ -61,7 +68,7 @@ There are three ways to run it:
 | **Output folder** | Yes (`/output` mount) | Yes (`OUTPUT_DIR`) | No, exports download |
 | **MP4 export** | On the server; works in Firefox, Chrome, and Edge | On the server; works in Firefox, Chrome, and Edge | In the browser; slower and less reliable, especially in Firefox |
 | **Updating** | `docker compose pull` | `git pull`, then `npm install` | `git pull` or a new ZIP |
-| **Good for** | Homelabs and always-on servers | Your own PC, without Docker | Trying [ahoy] out |
+| **Good for** | Homelabs and always-on servers | Your own PC, without Docker | Trying Ahoy out |
 
 Drafts (the bump you're editing) are always kept in the browser you're editing in, in every mode.
 
@@ -78,7 +85,7 @@ Works on Windows, Mac, and Linux.
    ```yaml
    services:
      ahoy:
-       image: ghcr.io/lawgics/ahoy-bump-maker:latest
+       image: ghcr.io/lawgics/ahoy:latest
        container_name: ahoy
        ports:
          - "1234:80"
@@ -101,7 +108,7 @@ Works on Windows, Mac, and Linux.
    | Mac | `- /Users/you/Movies/Ahoy:/output` |
    | Windows | `- C:/Plex/Ahoy:/output` |
 
-   Create the folder first. In [ahoy], go to **Settings → Ahoy server → Output folder**, enter `/output` (or a folder inside it, such as `/output/bumps`), click **Save**, and turn the switch on. On Linux the container writes files as root, so check their owner if Plex can't read them.
+   Create the folder first. In Ahoy, go to **Settings → Storage Mode → Output folder**, enter `/output` (or a folder inside it, such as `/output/bumps`) and click **Save**. Ahoy server mode needs this folder; if you skip it, choose **Browser only** instead. On Linux the container writes files as root, so check their owner if Plex can't read them.
 4. **Start it** from that folder: `docker compose up -d`
 5. **Open** **http://localhost:1234** (or `http://<server-ip>:1234` from another device).
 
@@ -109,9 +116,9 @@ Works on Windows, Mac, and Linux.
 
 ### Node server
 
-Runs the same ahoy server directly on your computer, without Docker.
+Runs the same Ahoy server directly on your computer, without Docker.
 
-1. **Get the code.** Either `git clone https://github.com/Lawgics/ahoy-bump-maker.git`, or on GitHub click **Code → Download ZIP** and unzip it (for example to `C:\ahoy-bump-maker` or `~/ahoy-bump-maker`).
+1. **Get the code.** Either `git clone https://github.com/Lawgics/ahoy.git`, or on GitHub click **Code → Download ZIP** and unzip it (for example to `C:\ahoy` or `~/ahoy`).
 2. **Install Node.js 20 or newer, and ffmpeg.**
    - **Windows** (PowerShell):
 
@@ -129,7 +136,7 @@ Runs the same ahoy server directly on your computer, without Docker.
 3. **Install the server's packages.** In a terminal, go to the `server` folder inside the code and run `npm install`:
 
    ```bash
-   cd ahoy-bump-maker/server
+   cd ahoy/server
    npm install
    ```
 
@@ -142,7 +149,7 @@ Runs the same ahoy server directly on your computer, without Docker.
    | `DATA_DIR` | Where your Library, templates, exports, and settings are saved | `server/data` |
    | `OUTPUT_DIR` | Optional output folder. Must already exist | `/output` (`C:\output` on Windows) |
 
-5. **Start it** from the `server` folder (`PUBLIC_DIR=../web` is relative to it). Leave the window open while you use [ahoy]; press **Ctrl+C** to stop it. If it says the port is already in use (for example by a plain web server from the last option), stop that one or use another `PORT`, such as `1236`, and open that port instead.
+5. **Start it** from the `server` folder (`PUBLIC_DIR=../web` is relative to it). Leave the window open while you use Ahoy; press **Ctrl+C** to stop it. If it says the port is already in use (for example by a plain web server from the last option), stop that one or use another `PORT`, such as `1236`, and open that port instead.
    - **Mac / Linux:**
 
      ```bash
@@ -158,27 +165,27 @@ Runs the same ahoy server directly on your computer, without Docker.
      ```
 
      With an output folder: `mkdir C:\Plex\Ahoy`, then also run `$env:OUTPUT_DIR = "C:\Plex\Ahoy"` before `node server.js`. These settings last until you close that PowerShell window.
-6. **Open** **http://localhost:1234**. **Settings → Ahoy server** should say *Current mode: Ahoy server*. For the output folder, enter your `OUTPUT_DIR` folder (or a folder inside it, such as `C:\Plex\Ahoy\bumps`) under **Output folder**, click **Save**, and turn the switch on.
+6. **Open** **http://localhost:1234**. **Settings → Storage Mode** should say *Current mode: Ahoy server*. Enter your `OUTPUT_DIR` folder (or a folder inside it, such as `C:\Plex\Ahoy\bumps`) under **Output folder** and click **Save**.
 
 **Updating:** `git pull` (or download a new ZIP), then `npm install` in `server` again, and restart.
 
 ### Plain web server (browser only)
 
-Serves just the editor, with no ahoy server. Good for trying [ahoy] out.
+Serves just the editor, with no Ahoy server. Good for trying Ahoy out.
 
 1. **Get the code** (see [Node server](#node-server), step 1).
 2. **Start a web server in the `web` folder:**
    - **Windows** (PowerShell; install Python from [python.org](https://www.python.org/downloads/) or with `winget install Python.Python.3.12` if needed):
 
      ```powershell
-     cd C:\path\to\ahoy-bump-maker\web
+     cd C:\path\to\ahoy\web
      py -m http.server 1234
      ```
 
    - **Mac / Linux:**
 
      ```bash
-     cd /path/to/ahoy-bump-maker/web
+     cd /path/to/ahoy/web
      python3 -m http.server 1234
      ```
 
@@ -188,7 +195,7 @@ Serves just the editor, with no ahoy server. Good for trying [ahoy] out.
 
 ## Get started
 
-Open [ahoy] in your browser (see [Ways to run ahoy](#ways-to-run-ahoy)). The first time, a short setup shows where your work is kept and walks you through your brand.
+Open Ahoy in your browser (see [Ways to run Ahoy](#ways-to-run-ahoy)). The first time, a short setup shows where your work is kept and walks you through your brand.
 
 ### Create your announcement
 
@@ -205,8 +212,8 @@ Open [ahoy] in your browser (see [Ways to run ahoy](#ways-to-run-ahoy)). The fir
 
 ### Export and use on Plex
 
-1. Click **Export MP4**. Your browser downloads `Title (Year).mp4` (usually takes a few seconds) and a copy is kept under **Library → Exports**. If an output folder is set (ahoy server), the file goes to that folder instead of downloading. You can play it in the preview area, then click **Back to editor** when you're ready to keep working.
-2. Move the MP4 somewhere your Plex server can access — or, with the ahoy server, set **Settings → Ahoy server → Output folder** once and exports land there automatically.
+1. Click **Export MP4**. Your browser downloads `Title (Year).mp4` (usually takes a few seconds) and a copy is kept under **Library → Exports**. In Ahoy server mode with an output folder saved, the file goes to that folder instead of downloading. You can play it in the preview area, then click **Back to editor** when you're ready to keep working.
+2. Move the MP4 somewhere your Plex server can access — or, with the Ahoy server, set **Settings → Storage Mode → Output folder** once and exports land there automatically.
 3. Follow **[Using your videos on Plex](#using-your-videos-on-plex)** below to set it up as a pre-roll (or use [NeXroll](https://github.com/JFLXCLOUD/NeXroll)).
 
 **Tips:**
@@ -220,7 +227,7 @@ Open [ahoy] in your browser (see [Ways to run ahoy](#ways-to-run-ahoy)). The fir
 
 ## Using your videos on Plex
 
-Once you've exported a bump from [ahoy], you need to get it in front of your users. Two main approaches:
+Once you've exported a bump from Ahoy, you need to get it in front of your users. Two main approaches:
 
 | Method | Good for | Status |
 |--------|----------|--------|
@@ -294,11 +301,12 @@ The steps above use only Plex. If you already run [Agregarr](https://github.com/
 
 ## Recent improvements
 
-- **Storage mode** — **Settings → Ahoy server** shows whether your work is on the ahoy server or only in this browser, with what that means, and holds the output folder when the server is running.
-- **Brand and first-run setup** — Server name, logo, colors picked from your logo, default font, and sign-off, used to start every new bump. A short setup walks you through it on first launch.
+- **Storage Mode** — **Settings → Storage Mode** shows whether your work is on the Ahoy server or only in this browser, and the two mode cards are the selector: with a server running, pick **Ahoy server** (shared storage, exports saved to the output folder) or **Browser only**. It's also the first setup step.
+- **Brand and first-run setup** — Your Plex server's name, logo, colors picked from your logo, default font, and sign-off, used to start every new bump. A short setup walks you through it on first launch, with an illustration of how it looks on your viewers' Plex Home.
 - **Built-in help** — Section summaries and a help tip on every control (hover, keyboard focus, or press and hold).
 - **Library** — One place for images, audio, backgrounds, fonts, templates, and exports, with **Upload from computer** / **Choose from library** on every upload button.
-- **Output folder** — With the ahoy server, an On/Off switch saves exports straight into a server folder as `Title (Year)/Title (Year).mp4` instead of downloading, with a **Test** button to check the path.
+- **Output folder** — In Ahoy server mode, exports are saved straight into a server folder as `Title (Year)/Title (Year).mp4` instead of downloading. **Save** tests the path first and shows the result; **Test** checks it without saving.
+- **Sharper exports** — With the Ahoy server, every browser's export is encoded on the server, so detailed backgrounds no longer blur for a moment partway through, and the audio is AAC.
 - **Templates** — Save and load reusable decks from the top bar (including optional music and background). Export a single file with all of a template's media and fonts, and import it anywhere.
 - **Preview progress** — While previewing, a progress bar and timer show how far through the bump you are.
 - **After export** — Watch the finished video in the app, then **Back to editor** (or start editing again) to keep working.
@@ -309,25 +317,25 @@ The steps above use only Plex. If you already run [Agregarr](https://github.com/
 
 ## Planned
 
-- **Plex** (coming soon) — Publish bumps as pre-rolls and keep your announcements collection up to date from [ahoy].
+- **Plex** (coming soon) — Publish bumps as pre-rolls and keep your announcements collection up to date from Ahoy.
 - **Tautulli** (coming soon) — See who has watched each announcement so you can re-run bumps for people who missed them.
 - Optional basic auth for homelab deployments
 
 ## Credits & lineage
 
-**[ahoy]** is a fork and rebrand of [Matthunker/as-bump-maker](https://github.com/Matthunker/as-bump-maker).
+**Ahoy** is a fork and rebrand of [Matthunker/as-bump-maker](https://github.com/Matthunker/as-bump-maker).
 
 The original project targets [Tunarr](https://github.com/chrisbenincasa/tunarr) and live-TV bump interstitials. Matthunker did the heavy lifting on the core bump engine, canvas rendering, and export pipeline — this project builds on that work and repurposes it for Plex server announcements.
 
 Thanks to **Matthunker** for the original app and Docker image (`matthuey/as-bump-maker`).
 
-Run **[ahoy]** with Docker (see [Docker](#docker)):
+Run **Ahoy** with Docker (see [Docker](#docker)):
 
 ```bash
-docker run --rm -p 1234:80 ghcr.io/lawgics/ahoy-bump-maker:latest
+docker run --rm -p 1234:80 ghcr.io/lawgics/ahoy:latest
 ```
 
-The upstream **as-bump-maker** image does not include [ahoy] features (per-card images, drag editing, Plex-focused example, etc.):
+The upstream **as-bump-maker** image does not include Ahoy features (per-card images, drag editing, Plex-focused example, etc.):
 
 ```bash
 docker run --rm -p 5173:80 matthuey/as-bump-maker:latest
@@ -335,6 +343,6 @@ docker run --rm -p 5173:80 matthuey/as-bump-maker:latest
 
 ## Notes
 
-- Export works in **Firefox, Chrome, and Edge** when running the ahoy server (Docker or Node). MP4 conversion happens on the server — the finished file downloads to your browser.
-- With the ahoy server, exports are kept under **Library → Exports**. If you set an output folder they're written there instead of downloading; otherwise they download to your browser. With a plain static server they're kept in your browser.
-- Drafts are stored in your browser only (they point at Library files). Clearing site data for this app removes the draft — and, without the ahoy server, the browser Library too.
+- Export works in **Firefox, Chrome, and Edge** when running the Ahoy server (Docker or Node). MP4 conversion happens on the server — the finished file downloads to your browser.
+- With the Ahoy server, exports are kept under **Library → Exports**. In Ahoy server mode they're written to the output folder instead of downloading; in Browser only mode they download. With a plain static server they're kept in your browser.
+- Drafts are stored in your browser only (they point at Library files). Clearing site data for this app removes the draft — and, without the Ahoy server, the browser Library too.

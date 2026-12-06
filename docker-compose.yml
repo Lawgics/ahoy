@@ -1,14 +1,14 @@
 services:
   ahoy:
-    image: ghcr.io/lawgics/ahoy-bump-maker:latest
+    image: ghcr.io/lawgics/ahoy:latest
     container_name: ahoy
     ports:
       - "1234:80"
     volumes:
       - ahoy-data:/data
-      # Optional output folder (Settings → Output folder). Map a host folder here, then turn the
-      # switch on in Settings and enter /output (or a folder inside it); exports are saved to
-      # <folder>/<Title> (<Year>)/ instead of downloading.
+      # Output folder for Ahoy server mode (Settings → Storage Mode → Output folder). Map a host
+      # folder here, then enter /output (or a folder inside it) in Settings and Save; exports are
+      # saved to <folder>/<Title> (<Year>)/.
       # - /path/on/host/ahoy-output:/output
     restart: unless-stopped
 

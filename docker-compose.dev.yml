@@ -2,15 +2,15 @@
 # Image tag :dev is built from the `dev` branch via GitHub Actions.
 services:
   ahoy-dev:
-    image: ghcr.io/lawgics/ahoy-bump-maker:dev
+    image: ghcr.io/lawgics/ahoy:dev
     container_name: ahoy-dev
     ports:
       - "1235:80"
     volumes:
       - ahoy-dev-data:/data
-      # Optional output folder (Settings → Output folder). Map a host folder here, then turn the
-      # switch on in Settings and enter /output (or a folder inside it); exports are saved to
-      # <folder>/<Title> (<Year>)/ instead of downloading.
+      # Output folder for Ahoy server mode (Settings → Storage Mode → Output folder). Map a host
+      # folder here, then enter /output (or a folder inside it) in Settings and Save; exports are
+      # saved to <folder>/<Title> (<Year>)/.
       # - /path/on/host/ahoy-output:/output
     restart: unless-stopped
 

@@ -6,7 +6,7 @@ _*.canvas.tsx
 _fix_*.py
 deploy.ps1
 
-# Logo design mockups (production assets: ahoy-logo.svg, ahoy-mark.svg)
+# Logo design mockups (production assets: ahoy-logo.svg, ahoy-logo-light.svg, ahoy-mark.svg, ahoy-icon-*.png)
 web/assets/ahoy-ship-*
 web/assets/ship-*
 
@@ -27,3 +27,6 @@ desktop.ini
 *.swp
 *~
 server/package-lock.json
+
+# Local screenshots for review (never commit)
+.ahoy-media/

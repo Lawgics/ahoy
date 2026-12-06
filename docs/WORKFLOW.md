@@ -1,4 +1,4 @@
-# [ahoy] development workflow
+# Ahoy development workflow
 
 Steering doc for humans and AI assistants. Read this when starting fresh or before Docker/CI work.
 
@@ -23,7 +23,7 @@ python3 -m http.server 1234
 
 Good for: cards, text, drag, draft save, styling, preview layout.
 
-Not full prod: no server-side MP4 mux, no real Docker/nginx stack. The Library, templates, and exports live in browser IndexedDB in this mode (no `/api/library`), and Settings → Ahoy server shows Browser only (the Output folder group is hidden).
+Not full prod: no server-side MP4 mux, no real Docker/nginx stack. The Library, templates, and exports live in browser IndexedDB in this mode (no `/api/library`), and Settings → Storage Mode shows Browser only with the Ahoy server card disabled (the Output folder group is hidden).
 
 **Local Node server (optional)** — exercises `server/` APIs (Library, templates, exports, settings, output folder) without Docker:
 
@@ -54,7 +54,7 @@ dev  ──(test on :1235)──► merge ──► main ──(auto :latest)─
 1. `git checkout dev`
 2. Make changes, test locally in `web/`
 3. Commit, `git push origin dev`
-4. Wait for GitHub Actions (builds `ghcr.io/lawgics/ahoy-bump-maker:dev`)
+4. Wait for GitHub Actions (builds `ghcr.io/lawgics/ahoy:dev`)
 5. Dockhand: pull + recreate **ahoy-dev**
 6. Smoke test: `/api/health`, Load example, Preview, Export (Firefox)
 7. `git checkout main` → `git merge dev` → `git push origin main`
@@ -67,7 +67,7 @@ dev  ──(test on :1235)──► merge ──► main ──(auto :latest)─
 
 `/data` (`DATA_DIR`) holds server-side user data (Library, templates, exports, settings; layout below). Existing stacks need the `volumes:` block added in Dockhand, or it is lost on recreate.
 
-`/output` (`OUTPUT_DIR`) is optional. Both compose files carry a commented `# - /path/on/host/ahoy-output:/output` line; uncomment it with a real host path to enable **Settings → Ahoy server → Output folder**. It is left commented because Docker would otherwise create an empty host folder at the placeholder path. The image does not create `/output`, so "is it a directory" doubles as "is it mounted". The container runs as root, so files written there are root-owned on the host.
+`/output` (`OUTPUT_DIR`) is optional. Both compose files carry a commented `# - /path/on/host/ahoy-output:/output` line; uncomment it with a real host path to enable **Settings → Storage Mode → Output folder**. It is left commented because Docker would otherwise create an empty host folder at the placeholder path. The image does not create `/output`, so "is it a directory" doubles as "is it mounted". The container runs as root, so files written there are root-owned on the host.
 
 Do not add nginx `entrypoint`/`command` overrides — the image uses Node (`CMD ["node", "server.js"]`).
 
@@ -101,7 +101,7 @@ cd web && python3 -m http.server 1234
 
 1. You: creative direction + local/container testing
 2. AI: edits in repo, commits via WSL, pushes `dev`
-3. Actions: builds `ghcr.io/lawgics/ahoy-bump-maker:dev`
+3. Actions: builds `ghcr.io/lawgics/ahoy:dev`
 4. You: Dockhand recreate **ahoy-dev** → smoke test on `:1235`
 5. AI: merge `dev` → `main` when you say go → prod `:1234`
 
@@ -132,7 +132,7 @@ assets/        README demo GIF/MP4 (not in Docker image)
 
 ## Export paths
 
-- **Docker:** Browser records WebM → `POST /api/mux-mp4` → server ffmpeg → MP4 download. Works in Firefox.
+- **Docker / Node server:** every browser records WebM (`recorderOptions`: high bitrate, one keyframe) → `POST /api/mux-mp4` → server libx264 `-crf 18` + AAC 192k → MP4. Browsers' own MP4 recording (Chrome's `video/mp4`) is only used without a server: at MediaRecorder's default ~0.4 Mbps its keyframe every 100 frames came out visibly blurry (the "fuzzy background at ~7 s" bug), and its audio can be Opus.
 - **Local python server:** May fall back to browser WASM ffmpeg (unreliable in Firefox). README tells users to prefer Docker for export.
 
 Health check: `GET /api/health` → `{"ok":true,"mux":"ffmpeg"}`
@@ -145,7 +145,7 @@ library/files/<id>.<ext>      kind = image | video | audio | font
 templates/<id>.json           full template record (see below)
 exports/index.json            [{ id, title, year, size, createdAt, outputPath }]
 exports/files/<id>.mp4
-settings.json                 { outputEnabled, outputFolder, brand, setupDone }   (no outputEnabled = legacy: on iff outputFolder)
+settings.json                 { storageMode, outputFolder, brand, setupDone }   (no storageMode = legacy: 'server'; outputEnabled is dropped on the next write)
 tmp/                          multer upload staging (cleared on start)
 ```
 
@@ -170,11 +170,11 @@ Template record (v2): `{ kind: 'ahoy-template', version: 2, name, cards, setting
 
 ## Exports + settings API
 
-- `POST /api/exports` (multipart `video`, `title`, `year`) → `201 { export, outputError }`. If the output folder is active (switch on, path saved, `/output` mounted), the MP4 is also copied to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`. It never overwrites: if that folder already exists it uses `<Title> 2 (<Year>)`, `<Title> 3 (<Year>)`, … (counter before the year so Plex still parses `Name (Year)`), and the export's `fileName` uses the chosen name. When the copy succeeds the editor skips the browser download and shows a toast linking to Library → Exports; if there is no output folder or the copy fails, it downloads as before. The title is sanitized (`:` → ` - `, slashes → space, `<>"|?*` dropped); the editor always sends the current year (there is no Year field; a stored `exportYear` in old drafts/templates is ignored), and the server falls back to its own current year if it's missing.
+- `POST /api/exports` (multipart `video`, `title`, `year`) → `201 { export, outputError }`. If the output folder is active (`storageMode` 'server', path saved, `/output` mounted), the MP4 is also copied to `<folder>/<Title> (<Year>)/<Title> (<Year>).mp4`. It never overwrites: if that folder already exists it uses `<Title> 2 (<Year>)`, `<Title> 3 (<Year>)`, … (counter before the year so Plex still parses `Name (Year)`), and the export's `fileName` uses the chosen name. When the copy succeeds the editor skips the browser download and shows a toast linking to Library → Exports; if there is no output folder or the copy fails, it downloads as before. The title is sanitized (`:` → ` - `, slashes → space, `<>"|?*` dropped); the editor always sends the current year (there is no Year field; a stored `exportYear` in old drafts/templates is ignored), and the server falls back to its own current year if it's missing.
 - `GET /api/exports` → `{ exports: [{ id, title, year, fileName, size, createdAt, outputPath, destination, outputError, url }] }`. `destination` is `'folder'` (written to `outputPath`, not downloaded) or `'browser'` (downloaded; `outputError` says why the folder write failed, if it was attempted). Entries from before this field: `outputPath` set means the folder, otherwise the browser.
 - `GET /api/exports/:id/file[?download]`, `DELETE /api/exports/:id` (output-folder copy is kept)
-- `GET /api/settings` → `{ settings: { outputEnabled, outputFolder, outputRoot, outputRootAvailable, outputActive, brand, setupDone } }`. `outputActive` = enabled and a folder is saved and `OUTPUT_DIR` is mounted; exports only go to the folder when it's true (On without a path still downloads).
-- `PUT /api/settings` `{ outputEnabled?, outputFolder?, brand?, setupDone? }` (writes are serialized): `brand` replaces the saved brand after `cleanBrand` (see Brand below); `setupDone` marks the first-run setup as finished or skipped. A non-empty `outputFolder` must pass the folder check below (empty clears the path). Turning `outputEnabled` on with a saved path re-runs the check. Relative values resolve against `OUTPUT_DIR`.
+- `GET /api/settings` → `{ settings: { storageMode, outputFolder, outputRoot, outputRootAvailable, outputActive, brand, setupDone } }`. `outputActive` = Ahoy server mode and a folder is saved and `OUTPUT_DIR` is mounted; exports only go to the folder when it's true (no path yet still downloads).
+- `PUT /api/settings` `{ storageMode?, outputFolder?, brand?, setupDone? }` (writes are serialized) → `{ settings, message? }`: `storageMode` is `'server'` or `'browser'`; `brand` replaces the saved brand after `cleanBrand` (see Brand below); `setupDone` marks the first-run setup as finished or skipped. `outputFolder` must pass the folder check below (it's required; an empty value is rejected) and its `message` is the same text Test returns. Relative values resolve against `OUTPUT_DIR`.
 - `POST /api/settings/test-output` `{ outputFolder }` → `200 { ok, folder, message }` or `400 { ok: false, error }`. The check: non-empty; resolves inside `OUTPUT_DIR` ("Path must be inside /output"); `OUTPUT_DIR` exists ("/output isn't available. With Docker, map a host folder to it in your compose file…; running the server directly, create the folder or set OUTPUT_DIR…"); the folder exists or can be created; a temp file `.ahoy-write-test-<uuid>` can be written and deleted ("Not writable: …"). Test removes any folders it created; Save keeps them.
 
 ### Brand
@@ -185,20 +185,20 @@ The palette is extracted in the browser (`extractPalette`: median cut on a 72 px
 
 Bump colors are draft/template settings `textColor` / `bgColor`; drafts and templates without them load as `#ffffff` on `#000000`, so they look unchanged. The brand (font + background + text color) is applied only when there is no draft yet, on **Clear all**, via **Apply brand** (Text style tab), or from the "Apply to this bump" toast after setup. **Load example** puts `signOffName` on its last card (`DEFAULT_SIGN_OFF_NAME`, "Captain Petra", when blank) and the brand logo when set. Changing the Text style font or size re-renders the preview and every collapsed card's text right away (`syncCardTextStyles`); cards with a font or size override keep it.
 
-### Storage mode card
+### Storage Mode
 
-**Settings → Ahoy server** (`#storageSection`, first in Settings and step 1 of setup) shows the mode from `storage.detectBackend()` (server when `GET /api/library` returns JSON); there is no switch. `renderStorageMode()` in `app.js` sets the status line, marks the current mode card, hides the "Set it up with Docker / Node server" links when the server is up, and shows the **Output folder** subsection (`#outputSection.settingsSubsection`, ids unchanged) only in server mode. Its links point at README anchors `#ways-to-run-ahoy`, `#docker` and `#node-server`; keep those headings stable.
+**Settings → Storage Mode** (`#storageSection`, first in Settings and step 1 of setup). `storage.detectBackend()` calls `GET /api/settings`: if it returns JSON a server exists (`storage.hasServer()`), and its `storageMode` decides the backend (`storage.isServer()` / `getBackend()`). The two mode cards are radios (`input[name=storageMode]`, the whole card is clickable); without a server the Ahoy server card is disabled and shows the Docker / Node server links. Choosing a mode confirms, saves `storageMode` on the server (it decides for every browser, because the editor needs it before it knows where to load anything), carries `setupDone` and the brand (minus the logo, which lives in the old storage) into the new storage if it has none, and reloads; `sessionStorage['ahoy-mode-switched']` reopens Settings or the wizard and shows a toast. The draft always stays in IndexedDB, so it survives. **Output folder** (`#outputSection`) shows only in Ahoy server mode; with no saved path the box is red with "Folder path is required" and a pointer to Browser only, and the wizard's Next is blocked (`aria-disabled`, `brandUi.refreshStepGate()`). **Save** is also the test (same message as **Test**). Links point at README anchors `#ways-to-run-ahoy`, `#docker` and `#node-server`; keep those headings stable.
 
-First-run setup (`web/brand-ui.js`) opens when `setupDone` is false and no brand is saved. Steps: storage mode (`#storageBody`), then `#brandGroupIdentity`, `#brandGroupLook`, `#brandGroupType`. It moves those real Settings nodes into the dialog and puts them back on close, so there is one form. Finish saves the brand and sets `setupDone`; Skip only sets `setupDone`. **Settings → Run setup** reopens it.
+First-run setup (`web/brand-ui.js`) opens when `setupDone` is false and no brand is saved. Steps: Storage Mode (`#storageBody`, summary cloned from `#storageSummary`), then **Your Plex server** (`#brandGroupIdentity`), `#brandGroupLook`, `#brandGroupType`; the brand steps say they brand the Plex server viewers watch and show `#plexMock`, an HTML illustration of the announcements row on Plex Home that follows the brand live. It moves those real Settings nodes into the dialog and puts them back on close, so there is one form. Finish saves the brand and sets `setupDone`; Skip only sets `setupDone`. **Settings → Run setup** reopens it.
 
-The editor picks the server backend when `GET /api/library` returns JSON; otherwise `web/storage.js` uses IndexedDB with the same shapes (templates keyed by name, exports kept as blobs). Fonts are referenced as the CSS stack `"ahoy-font-<id>", Helvetica Neue, Arial, sans-serif`, so a missing font falls back to the default look and shows as "Missing uploaded font". Older drafts with a typed custom stack show as "Saved: <family>".
+In Browser only mode `web/storage.js` uses IndexedDB with the same shapes (templates keyed by name, exports kept as blobs). Fonts are referenced as the CSS stack `"ahoy-font-<id>", Helvetica Neue, Arial, sans-serif`, so a missing font falls back to the default look and shows as "Missing uploaded font". Older drafts with a typed custom stack show as "Saved: <family>".
 
 ## Editor implementation notes
 
 - **Draft persistence:** IndexedDB (`ahoy-draft-db` v4, stores `draft`, `templates`, `library`, `exports`; the v3 `fonts` store is folded into `library` on upgrade), with localStorage fallback. Draft v2 stores Library refs (`assetId`). v1 drafts with inline `dataUrl` media still load; that media is uploaded into the Library in the background and the draft is rewritten. Media that could not be added to the Library (upload failed) is kept inline up to **32 MB** with a status warning; bundled app assets (the example dog) are saved by URL (`src`).
 - **Upload flow:** every upload button opens the source menu (`web/library-ui.js`): computer uploads go to the Library first, then attach by asset; if the upload fails the file is used from an object URL for the session. On first load in server mode, templates found in the browser's IndexedDB are offered for a one-time import (`localStorage['ahoy-browser-templates-migration']`); Library → Templates keeps an import button until it succeeds.
 - **Views:** Bumps / Library / Collection / Settings tabs, routed by hash (`#/library`, `#/settings`, …). The topbar editor actions only show on Bumps.
-- **Branding:** production assets are `web/assets/ahoy-logo.svg` (pure `[ahoy]` wordmark) and `web/assets/ahoy-mark.svg` (`[a]` favicon). Logo experiments (megaphone, ship mockups) stay gitignored under `web/assets/`.
+- **Branding:** production assets are `web/assets/ahoy-logo.svg` (white "Ahoy!" wordmark for dark backgrounds, used in the app header), `web/assets/ahoy-logo-light.svg` (black, for light backgrounds; the README picks one with `prefers-color-scheme`), `web/assets/ahoy-mark.svg` ("A!" app icon, used as the favicon) and `web/assets/ahoy-icon-180.png` / `ahoy-icon-512.png` (PNG icons; 180 is the Apple touch icon). Letters are outlined from Baloo 2 ExtraBold (SIL OFL), so no font is needed. The product name is "Ahoy" everywhere; the "!" appears only in the logo wordmark. Logo experiments (megaphone, ship mockups) stay gitignored under `web/assets/`.
 - **Help rule (all new UI):** every section gets **one** inclusive `<p class="sectionSummary">` under its title saying what it's for; particulars go in tooltips, never in a second or extra summary/hint paragraph (live status lines, previews and empty states are fine). Every control gets a `data-help="…"` sentence saying what it does, what it affects, and how to use it. `web/help.js` (`initHelp`) shows one shared tooltip (`#helpTip`, `role="tooltip"`) on hover (350 ms), keyboard focus, or touch press-and-hold (450 ms; the tap that follows is swallowed), and mirrors the text into `aria-description`. Use `setHelp(el, text)` for controls created or changed in JS. A visually hidden switch input inherits help from its `<label>`. Don't use `title=` for help.
 - **Files:** `web/help.js` (tooltips), `web/brand.js` (brand shape, palette extraction, color roles), `web/brand-ui.js` (Settings → Brand and the setup wizard).
 - **README policy:** document user-visible behavior only. Dev branches, CI tags, WSL setup, and contributor pointers belong here (or `AGENTS.md`), not in README.

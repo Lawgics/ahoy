@@ -1,5 +1,6 @@
 // Storage for the library (images, video, audio, fonts), templates, exports and the draft.
-// Uses the ahoy server when /api/library answers, otherwise IndexedDB in this browser.
+// Uses the Ahoy server when one answers and its Storage Mode is "server", otherwise IndexedDB
+// in this browser. The draft always stays in this browser.
 
 const DB_NAME = 'ahoy-draft-db';
 const DB_VERSION = 4;
@@ -38,6 +39,7 @@ export class StorageError extends Error {
 }
 
 let backend = null; // 'server' | 'browser'
+let serverFound = false;
 const objectUrls = new Map();
 
 export function getBackend() {
@@ -48,15 +50,23 @@ export function isServer() {
   return backend === 'server';
 }
 
+// True when an Ahoy server answered, whichever Storage Mode it is set to.
+export function hasServer() {
+  return serverFound;
+}
+
 export async function detectBackend() {
   if (backend) return backend;
+  let mode = 'browser';
   try {
-    const res = await fetch('/api/library?kind=none', { headers: { Accept: 'application/json' }, cache: 'no-store' });
-    const json = res.ok && (res.headers.get('content-type') || '').includes('application/json');
-    backend = json ? 'server' : 'browser';
-  } catch {
-    backend = 'browser';
-  }
+    const res = await fetch('/api/settings', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+      const { settings } = await res.json();
+      serverFound = true;
+      mode = settings?.storageMode === 'browser' ? 'browser' : 'server';
+    }
+  } catch { /* no server */ }
+  backend = mode;
   return backend;
 }
 
@@ -543,7 +553,7 @@ export async function deleteExport(id) {
 // ---- server settings ----
 
 export async function getServerSettings() {
-  if (!isServer()) return null;
+  if (!serverFound) return null;
   const { settings } = await api('/api/settings');
   return settings;
 }
@@ -551,6 +561,11 @@ export async function getServerSettings() {
 export async function saveServerSettings(patch) {
   const { settings } = await api('/api/settings', { method: 'PUT', json: patch });
   return settings;
+}
+
+// Saving checks the folder the same way Test does; returns { settings, message }.
+export async function saveOutputFolder(outputFolder) {
+  return api('/api/settings', { method: 'PUT', json: { outputFolder } });
 }
 
 const APP_SETTINGS_KEY = 'ahoy-app-settings-v1';
@@ -584,6 +599,25 @@ export async function saveAppSettings(patch) {
   if (patch.brand) s.brand = { ...patch.brand, updatedAt: new Date().toISOString() };
   localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(s));
   return { brand: s.brand || null, setupDone: !!s.setupDone };
+}
+
+// Saves the choice on the server (it decides where every browser keeps its work) and carries
+// setup progress and the brand's text and colors over, so switching doesn't restart setup. The
+// logo stays behind with the rest of the old storage. Reload the page afterwards.
+export async function setStorageMode(mode, carry = {}) {
+  const { settings } = await api('/api/settings', { method: 'PUT', json: { storageMode: mode } });
+  const brand = carry.brand ? { ...carry.brand, logo: null } : null;
+  if (mode === 'browser') {
+    const local = readLocalAppSettings();
+    if (carry.setupDone) local.setupDone = true;
+    if (!local.brand && brand) local.brand = brand;
+    localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(local));
+    return;
+  }
+  const patch = {};
+  if (carry.setupDone && !settings.setupDone) patch.setupDone = true;
+  if (!settings.brand && brand) patch.brand = brand;
+  if (Object.keys(patch).length) await api('/api/settings', { method: 'PUT', json: patch });
 }
 
 export async function testOutputFolder(outputFolder) {

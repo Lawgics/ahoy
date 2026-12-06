@@ -67,8 +67,9 @@ app.post('/api/mux-mp4', upload.fields([
       '-map', '0:v:0',
       ...(audioPath ? ['-map', '1:a:0'] : []),
       '-c:v', 'libx264',
+      '-crf', '18',
       '-pix_fmt', 'yuv420p',
-      ...(audioPath ? ['-c:a', 'aac'] : ['-an']),
+      ...(audioPath ? ['-c:a', 'aac', '-b:a', '192k'] : ['-an']),
       ...(audioPath ? ['-shortest'] : []),
       '-movflags', '+faststart',
       outputPath,
@@ -606,21 +607,23 @@ async function isDirectory(p) {
   }
 }
 
-// Settings saved before the On/Off switch existed had only a folder, which meant On.
-function outputEnabled(s) {
-  return typeof s.outputEnabled === 'boolean' ? s.outputEnabled : !!s.outputFolder;
+// Before Storage Mode, a server always held the Library and outputEnabled only chose where exports
+// went. Those installs become 'server' so their Library stays visible; with no folder saved, the
+// editor asks for one or offers Browser only.
+function storageMode(s) {
+  return s.storageMode === 'browser' ? 'browser' : 'server';
 }
 
 async function publicSettings() {
   const s = await readSettings();
   const outputRootAvailable = await isDirectory(outputRoot);
-  const enabled = outputEnabled(s);
+  const mode = storageMode(s);
   return {
-    outputEnabled: enabled,
+    storageMode: mode,
     outputFolder: s.outputFolder || '',
     outputRoot,
     outputRootAvailable,
-    outputActive: enabled && !!s.outputFolder && outputRootAvailable,
+    outputActive: mode === 'server' && !!s.outputFolder && outputRootAvailable,
     brand: s.brand ? cleanBrand(s.brand, { touch: false }) : null,
     setupDone: !!s.setupDone,
   };
@@ -635,26 +638,22 @@ app.put('/api/settings', express.json({ limit: '256kb' }), (req, res) => withSet
   const s = await readSettings();
   if (body.brand !== undefined) s.brand = cleanBrand(body.brand);
   if (body.setupDone !== undefined) s.setupDone = !!body.setupDone;
-  let folder = s.outputFolder || '';
+  if (body.storageMode !== undefined) {
+    if (!['server', 'browser'].includes(body.storageMode)) { res.status(400).json({ error: 'storageMode must be "server" or "browser".' }); return; }
+    s.storageMode = body.storageMode;
+  }
+  // Saving a folder is also its test, so the editor can show the same result as Test.
+  let message;
   if (body.outputFolder !== undefined) {
-    if (String(body.outputFolder || '').trim()) {
-      const check = await checkOutputFolder(body.outputFolder);
-      if (check.error) { res.status(400).json({ error: check.error }); return; }
-      folder = check.folder;
-    } else {
-      folder = '';
-    }
-  }
-  let enabled = outputEnabled(s);
-  if (body.outputEnabled !== undefined) enabled = !!body.outputEnabled;
-  if (enabled && folder && body.outputFolder === undefined && body.outputEnabled === true) {
-    const check = await checkOutputFolder(folder);
+    const check = await checkOutputFolder(body.outputFolder);
     if (check.error) { res.status(400).json({ error: check.error }); return; }
+    s.outputFolder = check.folder;
+    message = check.message;
   }
-  s.outputFolder = folder;
-  s.outputEnabled = enabled;
+  s.storageMode = storageMode(s);
+  delete s.outputEnabled;
   await writeSettings(s);
-  res.json({ settings: await publicSettings() });
+  res.json({ settings: await publicSettings(), ...(message ? { message } : {}) });
 }));
 
 app.post('/api/settings/test-output', express.json(), async (req, res) => {
@@ -736,7 +735,7 @@ app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, r
 
     let outputError = null;
     const settings = await readSettings();
-    const outputFolder = outputEnabled(settings) ? settings.outputFolder : '';
+    const outputFolder = storageMode(settings) === 'server' ? settings.outputFolder : '';
     if (outputFolder) {
       const { folder, error } = resolveOutputFolder(outputFolder);
       if (error || !(await isDirectory(outputRoot))) {
@@ -831,12 +830,12 @@ async function migrateLegacyFonts() {
           createdAt: f.createdAt || new Date().toISOString(),
         });
       } catch (err) {
-        console.warn(`[ahoy] could not migrate font ${f.id}:`, err.message);
+        console.warn(`[Ahoy] could not migrate font ${f.id}:`, err.message);
       }
     }
   });
   await fs.rename(legacyIndexPath, `${legacyIndexPath}.migrated`).catch(() => {});
-  console.log(`[ahoy] migrated ${legacy.length} font(s) into the library`);
+  console.log(`[Ahoy] migrated ${legacy.length} font(s) into the library`);
 }
 
 await migrateLegacyFonts();
@@ -854,12 +853,12 @@ app.get('*', (_req, res) => {
 
 const port = Number(process.env.PORT || 80);
 app.listen(port, '0.0.0.0', () => {
-  console.log(`[ahoy] listening on :${port}`);
+  console.log(`[Ahoy] listening on :${port}`);
 }).on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`[ahoy] Port ${port} is already in use. Stop whatever is using it, or start ahoy with another PORT (for example PORT=1236).`);
+    console.error(`[Ahoy] Port ${port} is already in use. Stop whatever is using it, or start Ahoy with another PORT (for example PORT=1236).`);
   } else if (err.code === 'EACCES') {
-    console.error(`[ahoy] Not allowed to use port ${port}. Ports below 1024 need admin rights; start ahoy with PORT=1234.`);
+    console.error(`[Ahoy] Not allowed to use port ${port}. Ports below 1024 need admin rights; start Ahoy with PORT=1234.`);
   } else {
     throw err;
   }

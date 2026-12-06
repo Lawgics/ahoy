@@ -312,7 +312,7 @@ export function initLibraryUi(deps) {
     const pending = await browserTemplatesToMigrate();
     migrateBox.hidden = !pending;
     if (pending) {
-      migrateText.textContent = `${pending} template${pending === 1 ? ' is' : 's are'} saved only in this browser. Import ${pending === 1 ? 'it' : 'them'} to the ahoy server so ${pending === 1 ? 'it shows' : 'they show'} up everywhere.`;
+      migrateText.textContent = `${pending} template${pending === 1 ? ' is' : 's are'} saved only in this browser. Import ${pending === 1 ? 'it' : 'them'} to the Ahoy server so ${pending === 1 ? 'it shows' : 'they show'} up everywhere.`;
     }
   }
 
@@ -383,8 +383,8 @@ export function initLibraryUi(deps) {
 
   function renderHint() {
     hintEl.textContent = storage.isServer()
-      ? 'Saved on the ahoy server.'
-      : 'Saved in this browser only (no ahoy server detected).';
+      ? 'Saved on the Ahoy server.'
+      : 'Saved in this browser only (no Ahoy server detected).';
   }
 
   async function render() {

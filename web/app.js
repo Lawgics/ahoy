@@ -21,6 +21,9 @@ const btnExport = $('#btnExport');
 const btnClearAll = $('#btnClearAll');
 const btnBackToEditor = $('#btnBackToEditor');
 const stageTitle = $('#stageTitle');
+const stageSummary = $('#stageSummary');
+const STAGE_SUMMARY_PREVIEW = stageSummary?.textContent || '';
+const STAGE_SUMMARY_EXPORTED = 'This is the actual exported video, exactly as it was saved. Click Back to editor to keep editing.';
 const btnAdd = $('#btnAdd');
 const btnLoadExample = $('#btnLoadExample');
 const btnClear = $('#btnClear');
@@ -94,7 +97,6 @@ const storageServerSetup = $('#storageServerSetup');
 const outputSection = $('#outputSection');
 const btnSaveOutputFolder = $('#btnSaveOutputFolder');
 const btnTestOutputFolder = $('#btnTestOutputFolder');
-const settingsOutputEnabled = $('#settingsOutputEnabled');
 const settingsOutputRequired = $('#settingsOutputRequired');
 const settingsOutputTest = $('#settingsOutputTest');
 
@@ -311,7 +313,7 @@ async function addFontAssets(assets) {
 
 function renderUserFontList() {
   if (btnUploadFont) {
-    const where = storage.isServer() ? 'the Library on the ahoy server' : 'the Library in this browser only';
+    const where = storage.isServer() ? 'the Library on the Ahoy server' : 'the Library in this browser only';
     setHelp(btnUploadFont, `Add a TTF, OTF, WOFF or WOFF2 font (up to 10 MB) from your computer or the Library, and use it as the default font. New fonts are saved to ${where}.`);
   }
   if (!userFontList) return;
@@ -1224,10 +1226,11 @@ async function applyProjectData(data, { mode = 'draft' } = {}) {
     initFontResolutionTracking();
     syncBgVideoControls();
 
-    const sel = Number.isFinite(data.selectedCardIndex) ? data.selectedCardIndex : 0;
-    const last = Number.isFinite(data.lastSelectedCardIndex) ? data.lastSelectedCardIndex : sel;
-    selectedCardIndex = sel >= 0 && sel < cards.length ? sel : (cards.length ? 0 : null);
-    lastSelectedCardIndex = last >= 0 && last < cards.length ? last : (selectedCardIndex ?? 0);
+    // Anything loaded (draft, template, import) starts with every card collapsed; the preview
+    // still shows the card that was last being edited.
+    const last = Number.isFinite(data.lastSelectedCardIndex) ? data.lastSelectedCardIndex : data.selectedCardIndex;
+    selectedCardIndex = null;
+    lastSelectedCardIndex = Number.isFinite(last) && last >= 0 && last < cards.length ? last : 0;
 
     data.cards.forEach((c, i) => {
       if (savedMediaPresent(c.image)) restoreCardImage(cards[i], c.image);
@@ -1590,7 +1593,7 @@ let isPreviewing = false;
 let isExporting = false;
 let rafId = null;
 let previewStartMs = 0;
-let selectedCardIndex = 0;
+let selectedCardIndex = null;
 let lastSelectedCardIndex = 0;
 let editDrag = null;
 let snapGuides = { vertical: null, horizontal: null };
@@ -1651,6 +1654,7 @@ function returnToEditor({ status } = {}) {
   canvas.style.display = 'block';
   if (btnBackToEditor) btnBackToEditor.hidden = true;
   if (stageTitle) stageTitle.textContent = 'Preview';
+  if (stageSummary) stageSummary.textContent = STAGE_SUMMARY_PREVIEW;
   if (!isPreviewing) refreshEditView();
   if (status != null) setStatus(status);
 }
@@ -1665,6 +1669,7 @@ function showExportResult(url) {
   resultVideo.style.display = 'block';
   if (btnBackToEditor) btnBackToEditor.hidden = false;
   if (stageTitle) stageTitle.textContent = 'Exported video';
+  if (stageSummary) stageSummary.textContent = STAGE_SUMMARY_EXPORTED;
 }
 
 btnBackToEditor?.addEventListener('click', () => {
@@ -3118,7 +3123,7 @@ function loadExampleCards() {
       fontSize: 44,
     },
   ];
-  selectedCardIndex = 0;
+  selectedCardIndex = null;
   lastSelectedCardIndex = 0;
   const brand = brandUi?.getBrand();
   const logoCard = cards[4];
@@ -3493,10 +3498,10 @@ async function importTemplateFile(file) {
   let record = data;
   let failed = [];
   if (data?.kind === TEMPLATE_BUNDLE_KIND && data.template) {
-    if (!isValidTemplateData(data.template)) return { error: 'Not a valid [ahoy] template file.' };
+    if (!isValidTemplateData(data.template)) return { error: 'Not a valid Ahoy template file.' };
     ({ record, failed } = await unpackTemplateBundle(data));
   } else if (!isValidTemplateData(data)) {
-    return { error: 'Not a valid [ahoy] template file.' };
+    return { error: 'Not a valid Ahoy template file.' };
   }
   record = { ...record, name: normalizeTemplateName(record.name) };
   const saved = await storeTemplate(record);
@@ -3587,7 +3592,7 @@ async function offerBrowserTemplateMigration() {
   if (!count) return;
   setTemplateMigrationState('asked');
   const ok = await showConfirm(
-    `Found ${count} template${count === 1 ? '' : 's'} saved only in this browser.\n\nImport ${count === 1 ? 'it' : 'them'} to the ahoy server so ${count === 1 ? 'it shows' : 'they show'} up in the Library? Any media ${count === 1 ? 'it uses' : 'they use'} is added to the Library too.`,
+    `Found ${count} template${count === 1 ? '' : 's'} saved only in this browser.\n\nImport ${count === 1 ? 'it' : 'them'} to the Ahoy server so ${count === 1 ? 'it shows' : 'they show'} up in the Library? Any media ${count === 1 ? 'it uses' : 'they use'} is added to the Library too.`,
     { title: 'Import browser templates?', confirmLabel: 'Import', cancelLabel: 'Not now' },
   );
   if (ok) await migrateBrowserTemplates();
@@ -3647,6 +3652,21 @@ btnClearAll?.addEventListener('click', async () => {
     : 'Cleared. Add a card, load a template, or load the example to start.');
 });
 
+// MediaRecorder's default bitrate (about 0.4 Mbps at 1080p in Chrome) starves the keyframe it
+// inserts every 100 frames, so a detailed background visibly blurs at each one (6.7s into the
+// example). Ask for a high bitrate and one keyframe for the whole bump; browsers that don't know
+// the keyframe options ignore them.
+function recorderOptions(mimeType) {
+  const { w, h, fps } = getSettings();
+  const opts = {
+    videoBitsPerSecond: Math.round(clamp(w * h * fps * 0.2, 4e6, 40e6)),
+    audioBitsPerSecond: 192000,
+    videoKeyFrameIntervalDuration: Math.ceil((totalDuration() + 2) * 1000),
+  };
+  if (mimeType) opts.mimeType = mimeType;
+  return opts;
+}
+
 /* ---- Progress bar fix ---- */
 async function recordCanvasToBlob({ mimeType, includeAudio }) {
   const { fps } = getSettings();
@@ -3670,7 +3690,7 @@ async function recordCanvasToBlob({ mimeType, includeAudio }) {
       }
     }
 
-    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    const recorder = new MediaRecorder(stream, recorderOptions(mimeType));
     const chunks = [];
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
 
@@ -3934,7 +3954,9 @@ btnExport.addEventListener('click', async () => {
     const canEmbedAudio = !!(audio && typeof audioPlayer.captureStream === 'function');
     let mp4;
 
-    if (mp4Mime) {
+    // The server's x264 pass is much sharper than the browsers' built-in MP4 encoders and always
+    // gives Plex AAC audio, so the direct MP4 recording is only for browser-only setups.
+    if (mp4Mime && !(await isServerMuxAvailable())) {
       const mp4Direct = await recordCanvasToBlob({ mimeType: mp4Mime, includeAudio: canEmbedAudio });
       if (canEmbedAudio) mp4 = mp4Direct;
       else {
@@ -4071,18 +4093,16 @@ function setSettingsStatus(msg, { error = false } = {}) {
 }
 
 function describeOutputSettings(s) {
-  const state = s.outputEnabled ? 'On' : 'Off';
   if (!s.outputRootAvailable) {
     return {
-      msg: `Current status: ${state}, but ${s.outputRoot} isn't available, so exports download to your browser. With Docker, map a host folder to ${s.outputRoot} in your compose file and recreate the container; running the server directly, create the folder or set OUTPUT_DIR.`,
-      error: s.outputEnabled,
+      msg: `Current status: ${s.outputRoot} isn't available, so exports download to your browser. With Docker, map a host folder to ${s.outputRoot} in your compose file and recreate the container; running the server directly, create the folder or set OUTPUT_DIR.`,
+      error: true,
     };
   }
-  if (s.outputEnabled && !s.outputFolder) {
-    return { msg: `Current status: On, but no folder path is saved, so exports still download to your browser. Enter a path inside ${s.outputRoot} above and Save.`, error: true };
+  if (!s.outputFolder) {
+    return { msg: `Current status: No folder saved yet, so exports download to your browser. Enter a path inside ${s.outputRoot} above and Save.`, error: true };
   }
-  if (s.outputEnabled) return { msg: 'Current status: On. Exports are saved to the folder above.' };
-  return { msg: `Current status: Off. ${EXPORT_DEST_BROWSER}` };
+  return { msg: `Current status: Exports are saved to ${s.outputFolder}.` };
 }
 
 function setOutputTestResult(msg, ok) {
@@ -4093,11 +4113,14 @@ function setOutputTestResult(msg, ok) {
   settingsOutputTest.classList.toggle('settingsStatus-error', !!msg && !ok);
 }
 
+// Ahoy server mode needs a saved folder; until then the path box is marked and setup can't move on.
+function outputFolderMissing() {
+  return storage.isServer() && !!serverSettings && !serverSettings.outputFolder;
+}
+
 function syncOutputControls() {
   const s = serverSettings;
-  const on = !!s?.outputEnabled;
-  settingsOutputEnabled.checked = on;
-  const missing = on && !s?.outputFolder;
+  const missing = outputFolderMissing();
   settingsOutputFolder.classList.toggle('settingsInvalid', missing);
   settingsOutputFolder.setAttribute('aria-invalid', missing ? 'true' : 'false');
   settingsOutputRequired.hidden = !missing;
@@ -4106,28 +4129,78 @@ function syncOutputControls() {
     setSettingsStatus(msg, { error });
   }
   syncExportNameHint();
+  brandUi?.refreshStepGate();
 }
 
-// The mode follows storage.detectBackend(); there is no switch.
 function renderStorageMode() {
-  const server = storage.isServer();
+  const found = storage.hasServer();
+  const mode = storage.getBackend();
   if (storageStatus) {
-    storageStatus.textContent = server
-      ? `Current mode: Ahoy server, connected to ${location.host}.`
-      : 'Current mode: Browser only. No ahoy server detected.';
+    if (mode === 'server') storageStatus.textContent = `Current mode: Ahoy server, connected to ${location.host}.`;
+    else if (found) storageStatus.textContent = `Current mode: Browser only. An Ahoy server is running at ${location.host}; choose Ahoy server to use it.`;
+    else storageStatus.textContent = 'Current mode: Browser only. No Ahoy server detected.';
   }
   for (const card of document.querySelectorAll('.storageMode')) {
-    const current = card.dataset.mode === (server ? 'server' : 'browser');
+    const current = card.dataset.mode === mode;
+    const radio = card.querySelector('input[type=radio]');
+    radio.checked = current;
+    radio.disabled = card.dataset.mode === 'server' && !found;
     card.classList.toggle('storageMode-current', current);
+    card.classList.toggle('storageMode-disabled', radio.disabled);
     card.querySelector('.storageCurrent').hidden = !current;
   }
-  if (storageServerSetup) storageServerSetup.hidden = server;
-  if (outputSection) outputSection.hidden = !server;
+  if (storageServerSetup) storageServerSetup.hidden = found;
+  if (outputSection) outputSection.hidden = mode !== 'server';
+}
+
+const MODE_SWITCH_KEY = 'ahoy-mode-switched';
+
+async function switchStorageMode(mode) {
+  if (mode === storage.getBackend() || (mode === 'server' && !storage.hasServer())) return;
+  const toBrowser = mode === 'browser';
+  const ok = await showConfirm(
+    toBrowser
+      ? 'Every browser using this server will keep its own Library, templates and exports, and exports will download. What is on the server now stays there and comes back if you switch back. Your brand carries over, except the logo. The page reloads; your draft is kept.'
+      : "The Library, templates and exports on the server are used and shared by every browser and device; what's in this browser stays here (templates can be imported from Library → Templates). Your brand carries over, except the logo. The page reloads; your draft is kept.",
+    {
+      title: toBrowser ? 'Switch to Browser only?' : 'Switch to Ahoy server?',
+      confirmLabel: toBrowser ? 'Switch to Browser only' : 'Switch to Ahoy server',
+    },
+  );
+  if (!ok) { renderStorageMode(); return; }
+  try {
+    clearTimeout(saveProjectTimer);
+    await saveProjectToStorage();
+    await brandUi.flush();
+    const app = await storage.getAppSettings();
+    await storage.setStorageMode(mode, app);
+  } catch (err) {
+    renderStorageMode();
+    toast(`Could not switch: ${err?.message || err}`, { error: true });
+    return;
+  }
+  try { sessionStorage.setItem(MODE_SWITCH_KEY, brandUi.isWizardOpen() ? 'wizard' : 'settings'); } catch {}
+  location.reload();
+}
+
+for (const radio of document.querySelectorAll('input[name="storageMode"]')) {
+  radio.addEventListener('change', () => { if (radio.checked) switchStorageMode(radio.value); });
+}
+// The whole card picks its mode, not just the radio and title.
+for (const card of document.querySelectorAll('.storageMode')) {
+  card.addEventListener('click', (e) => {
+    if (e.target.closest('a, label, input')) return;
+    const radio = card.querySelector('input[type=radio]');
+    if (!radio.disabled && !radio.checked) radio.click();
+  });
 }
 
 async function renderSettings() {
   renderStorageMode();
-  if (!settingsOutputForm || !storage.isServer()) return;
+  if (!settingsOutputForm || !storage.isServer()) {
+    brandUi?.refreshStepGate();
+    return;
+  }
   try {
     serverSettings = await storage.getServerSettings();
   } catch (err) {
@@ -4139,44 +4212,32 @@ async function renderSettings() {
   syncOutputControls();
 }
 
-async function saveOutputSettings(patch, okMessage) {
-  btnSaveOutputFolder.disabled = true;
-  settingsOutputEnabled.disabled = true;
-  try {
-    serverSettings = await storage.saveServerSettings(patch);
-    if (patch.outputFolder !== undefined) settingsOutputFolder.value = serverSettings.outputFolder || '';
-    setOutputTestResult('');
-    syncOutputControls();
-    if (okMessage) toast(okMessage(serverSettings));
-    return true;
-  } catch (err) {
-    syncOutputControls();
-    setSettingsStatus(err?.message || String(err), { error: true });
-    return false;
-  } finally {
-    btnSaveOutputFolder.disabled = false;
-    settingsOutputEnabled.disabled = false;
-  }
-}
-
-settingsOutputForm?.addEventListener('submit', (e) => {
+settingsOutputForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const value = settingsOutputFolder.value.trim();
-  if (!value && serverSettings?.outputEnabled) {
+  if (!value) {
     syncOutputControls();
     setOutputTestResult('Folder path is required.', false);
     settingsOutputFolder.focus();
     return;
   }
-  saveOutputSettings({ outputFolder: value }, (s) => (s.outputFolder ? `Output folder saved: ${s.outputFolder}` : 'Output folder path cleared.'));
-});
-
-settingsOutputEnabled?.addEventListener('change', () => {
-  const on = settingsOutputEnabled.checked;
-  saveOutputSettings({ outputEnabled: on }, (s) => {
-    if (!on) return 'Output folder off. Exports download to your browser.';
-    return s.outputActive ? `Output folder on: ${s.outputFolder}` : 'Output folder on. Add a folder path to use it.';
-  });
+  btnSaveOutputFolder.disabled = true;
+  btnTestOutputFolder.disabled = true;
+  setOutputTestResult('Testing…', true);
+  try {
+    const r = await storage.saveOutputFolder(value);
+    serverSettings = r.settings;
+    settingsOutputFolder.value = serverSettings.outputFolder || '';
+    setOutputTestResult(r.message, true);
+    syncOutputControls();
+    toast(`Output folder saved. Exports are saved to ${serverSettings.outputFolder}.`);
+  } catch (err) {
+    setOutputTestResult(err?.message || String(err), false);
+    syncOutputControls();
+  } finally {
+    btnSaveOutputFolder.disabled = false;
+    btnTestOutputFolder.disabled = false;
+  }
 });
 
 btnTestOutputFolder?.addEventListener('click', async () => {
@@ -4244,6 +4305,7 @@ function initBrand() {
     chooseImage: (anchor) => acquireMedia(anchor, { kinds: ['image'], title: 'Choose a logo or mascot' }),
     addFontsFromChoice: (anchor) => chooseFont(anchor, { setTextStyle: false }),
     renderOutputSettings: () => renderSettings(),
+    storageStepBlocked: outputFolderMissing,
     onSetupFinished(brand) {
       if (!brand) {
         toast('Setup finished. Add your brand any time in Settings → Brand.');
@@ -4300,6 +4362,16 @@ async function initApp() {
   setStatus(restored
     ? 'Restored your last draft. Double-click text in the preview to edit.'
     : 'Select a card, then drag text (gold) or image (blue) in the preview.');
+  let switched = null;
+  try { switched = sessionStorage.getItem(MODE_SWITCH_KEY); sessionStorage.removeItem(MODE_SWITCH_KEY); } catch {}
+  if (switched) {
+    toast(storage.isServer() ? 'Switched to Ahoy server.' : 'Switched to Browser only.');
+    if (switched === 'wizard') {
+      brandUi.openWizard();
+      return;
+    }
+    setView('settings');
+  }
   if (brandUi.needsFirstRun()) {
     brandUi.openWizard();
     return;

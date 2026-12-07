@@ -113,8 +113,10 @@
         <div class="row">
           <button id="btnAdd" class="btn small"
             data-help="Add a card at the end of the bump. Each card is one screen of text, an image, or both.">+ Add card</button>
+          <button type="button" id="btnAddOutro" class="btn small secondary"
+            data-help="Add a closing card at the end, made from your brand (Settings → Brand): your logo with your sign-off name under it, either one alone, or &quot;Enjoy!&quot; if neither is set. It's an ordinary card you can edit, move or delete.">+ Add outro card</button>
           <button type="button" id="btnLoadExample" class="btn small secondary"
-            data-help="Replace the cards with an example announcement (asks first). Uses your brand logo and sign-off name if you've set them.">Load example</button>
+            data-help="Replace the cards with an example announcement (asks first). It ends with an outro card made from your brand logo and sign-off name.">Load example</button>
           <button type="button" id="btnClear" class="btn small secondary"
             data-help="Remove all cards (asks first). Audio, background and styles stay.">Clear</button>
         </div>
@@ -138,13 +140,15 @@
           data-help="Music or sound that plays during the whole bump.">Audio<span class="optionTabDot" data-dot="audio" hidden></span></button>
         <button type="button" class="optionTab" role="tab" id="optionTab-output" data-tab="output" aria-controls="optionPanel-output"
           data-help="File name, resolution and frame rate of the exported MP4.">Output</button>
+        <button type="button" class="optionTab" role="tab" id="optionTab-artwork" data-tab="artwork" aria-controls="optionPanel-artwork"
+          data-help="The poster and summary Plex shows for this bump, saved with every export when you use local assets.">Plex<span class="optionTabDot" data-dot="artwork" hidden></span></button>
       </div>
 
       <div class="optionPanel" role="tabpanel" id="optionPanel-text" data-panel="text" aria-labelledby="optionTab-text">
         <div class="optionPanelHead">
           <p class="sectionSummary">Set the default font, size and color for all cards; override the font and size within each card.</p>
           <button type="button" id="btnApplyBrand" class="btn small secondary"
-            data-help="Give this bump your brand (Settings → Brand): font, text and background colors, your logo in place of the example mascot or your old logo, and your sign-off name in place of the old one. Other cards and media aren't changed.">Apply brand</button>
+            data-help="Give this bump your brand (Settings → Brand): font, text and background colors, your logo in place of your old logo, and your sign-off name in place of the old one. Other cards and media aren't changed.">Apply brand</button>
         </div>
         <div class="textStyleGrid">
           <div class="textStyleMain">
@@ -304,6 +308,50 @@
           </div>
         </div>
       </div>
+
+      <div class="optionPanel" role="tabpanel" id="optionPanel-artwork" data-panel="artwork" aria-labelledby="optionTab-artwork" hidden>
+        <p class="sectionSummary">Poster and summary Plex shows for this bump when the library uses local assets.</p>
+        <div class="artControls grid2">
+          <label>
+            Accent
+            <select id="artAccent"
+              data-help="How your brand accent color (Settings → Brand) frames the poster: a thin outline around the edge, a band along the bottom behind the sign-off name, or none.">
+              <option value="outline" selected>Outline</option>
+              <option value="band">Bottom band</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label>
+            Poster title
+            <input id="artTitle" type="text" maxlength="120" autocomplete="off"
+              data-help="The title on the poster image, e.g. &quot;Movie Night at The Pirate Ship&quot;. Leave blank to use the bump title from Output. This does not change the file name." />
+          </label>
+        </div>
+        <div class="artPreviews">
+          <figure class="artItem">
+            <div id="artFramePoster" class="artFrame artFrame-poster" tabindex="0"
+              data-help="Poster (2:3), saved as poster.jpg next to the video. Your logo sits above the title and your sign-off name at the bottom; either is left out when it's blank in your brand. Settings → Brand shows the same design. Plex shows it when the library has &quot;Use local assets&quot; turned on (Plex: Manage Library → Edit → Advanced).">
+              <canvas id="artCanvasPoster" width="1000" height="1500"></canvas>
+              <img id="artImgPoster" alt="Your poster image" hidden />
+            </div>
+            <figcaption>
+              <span class="artName">Poster</span>
+              <span id="artStatusPoster" class="hint artStatus"></span>
+            </figcaption>
+            <div class="artButtons">
+              <button type="button" id="btnArtReplacePoster" class="btn small secondary" aria-haspopup="menu"
+                data-help="Use your own image as the poster, from your computer or the Library. It's exported exactly as it is (JPEG or PNG; other formats become JPEG) and the poster is no longer generated.">Replace image</button>
+              <button type="button" id="btnArtClearPoster" class="btn small secondary" hidden
+                data-help="Stop using your image and generate the poster again. The image stays in the Library.">Use generated</button>
+            </div>
+          </figure>
+        </div>
+        <label class="artSummaryField">
+          Summary
+          <textarea id="artSummary" rows="3" maxlength="500" autocomplete="off"
+            data-help="A short paragraph for the movie page in Plex (the plot/summary field). Saved in your draft and exported as a movie .nfo next to the video when this is filled in."></textarea>
+        </label>
+      </div>
     </section>
   </main>
   </div>
@@ -454,9 +502,9 @@
             <div class="plexMockTop"><span class="plexMockNav"></span><span class="plexMockWordmark">ple<span>x</span></span><span class="plexMockTag">Illustration</span></div>
             <div class="plexMockRowTitle"><span id="plexMockCollection"></span><span class="plexMockMore">›</span></div>
             <div class="plexMockRow">
-              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
-              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
-              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"></div><div class="plexMockPosterTitle"></div><div class="plexMockPosterSign"></div></div>
+              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"><canvas class="plexMockCanvas"></canvas><img class="plexMockLogo" alt="" hidden decoding="async" /></div></div>
+              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"><canvas class="plexMockCanvas"></canvas><img class="plexMockLogo" alt="" hidden decoding="async" /></div></div>
+              <div class="plexMockPoster plexMockPoster-brand"><div class="plexMockArt"><canvas class="plexMockCanvas"></canvas><img class="plexMockLogo" alt="" hidden decoding="async" /></div></div>
               <div class="plexMockPoster plexMockPoster-other"></div>
               <div class="plexMockPoster plexMockPoster-other"></div>
               <div class="plexMockPoster plexMockPoster-other"></div>
@@ -480,8 +528,9 @@
         <div class="grid2">
           <label>
             Server name
-            <input id="brandServerName" type="text" maxlength="80" autocomplete="off" placeholder="e.g. The Pirate Ship"
-              data-help="Your Plex server's name, e.g. &quot;The Pirate Ship&quot;. It fills {server} in the collection title." />
+            <input id="brandServerName" type="text" maxlength="80" autocomplete="off" placeholder="e.g. The Pirate Ship" required aria-describedby="brandServerNameRequired"
+              data-help="Required. Your Plex server's name, e.g. &quot;The Pirate Ship&quot;. It fills {server} in the collection title your viewers see." />
+            <span id="brandServerNameRequired" class="hint settingsStatus-error brandRequired" hidden>Server name is required. It names the announcements collection on Plex.</span>
           </label>
           <label>
             Collection title
@@ -500,9 +549,9 @@
             <div id="brandLogoName" class="mediaFileName">No logo or mascot</div>
             <div class="row">
               <button type="button" id="btnBrandLogo" class="btn small secondary" aria-haspopup="menu"
-                data-help="Choose your logo or mascot, from your computer or the Library. Its colors are used to suggest a palette.">Choose logo</button>
+                data-help="Optional. Choose your logo or mascot, from your computer or the Library (Captain Petra's mascot is built in). Its colors are used to suggest a palette.">Choose logo</button>
               <button type="button" id="btnBrandLogoClear" class="btn small secondary" hidden
-                data-help="Remove the logo from your brand. The file stays in the Library, and your colors stay as they are.">Remove</button>
+                data-help="Remove the logo from your brand, so bumps and posters have none. The file stays in the Library, and your colors stay as they are.">Remove</button>
             </div>
           </div>
         </div>
@@ -547,7 +596,7 @@
           <label>
             Sign-off name
             <input id="brandSignOffName" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Captain Petra"
-              data-help="The name you sign your announcements with, e.g. &quot;Captain Petra&quot;. Load example puts it on the last card (&quot;Captain Petra&quot; if left blank), and posters will use it later." />
+              data-help="Optional. The name you sign your announcements with, e.g. &quot;Captain Petra&quot;. Add outro card and Load example put it on the closing card, under your logo. Leave it blank for no name." />
           </label>
         </div>
       </div>

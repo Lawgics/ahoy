@@ -5,6 +5,7 @@ import {
   emptyBrand, normalizeBrand, resolveCollectionTitle, extractPalette, rolesFromPalette, loadImage,
   DEFAULT_COLLECTION_TITLE,
 } from './brand.js';
+import { drawArt, DEFAULT_ACCENT, posterRenderWidth } from './artwork.js';
 
 const $ = (sel) => document.querySelector(sel);
 const SAVE_DELAY_MS = 500;
@@ -14,6 +15,7 @@ export function initBrandUi(deps) {
   const els = {
     status: $('#brandStatus'),
     serverName: $('#brandServerName'),
+    serverNameRequired: $('#brandServerNameRequired'),
     collectionTitle: $('#brandCollectionTitle'),
     collectionPreview: $('#brandCollectionPreview'),
     logoBox: $('#brandLogoBox'),
@@ -54,30 +56,85 @@ export function initBrandUi(deps) {
 
   function renderCollectionPreview() {
     els.collectionPreview.textContent = resolveCollectionTitle(els.collectionTitle.value, els.serverName.value);
+    renderServerNameRequired();
     renderMock();
+  }
+
+  // The server name is the one required brand field: it titles the collection viewers see.
+  function serverNameMissing() {
+    return !els.serverName.value.trim();
+  }
+
+  function renderServerNameRequired() {
+    const missing = serverNameMissing();
+    els.serverName.classList.toggle('settingsInvalid', missing);
+    els.serverName.setAttribute('aria-invalid', missing ? 'true' : 'false');
+    if (els.serverNameRequired) els.serverNameRequired.hidden = !missing;
+    refreshStepGate();
   }
 
   const MOCK_TITLES = ['Server maintenance', 'Movie night', 'Welcome aboard'];
 
-  // Illustration only: the announcements collection on a viewer's Plex Home, in the brand's look.
+  function syncMockLogo(slot, url, layout) {
+    let art = slot.querySelector('.plexMockArt');
+    if (!art) {
+      art = document.createElement('div');
+      art.className = 'plexMockArt';
+      const canvas = slot.querySelector('.plexMockCanvas');
+      if (canvas) art.append(canvas);
+      slot.prepend(art);
+    }
+    let img = art.querySelector('.plexMockLogo');
+    if (!img) {
+      img = document.createElement('img');
+      img.className = 'plexMockLogo';
+      img.alt = '';
+      img.decoding = 'async';
+      art.append(img);
+    }
+    const rect = layout?.logoRect;
+    if (url && rect) {
+      if (img.getAttribute('src') !== url) img.src = url;
+      img.style.left = `${rect.left * 100}%`;
+      img.style.top = `${rect.top * 100}%`;
+      img.style.width = `${rect.width * 100}%`;
+      img.style.height = `${rect.height * 100}%`;
+      img.hidden = false;
+    } else {
+      img.hidden = true;
+      img.removeAttribute('src');
+    }
+  }
+
+  // Illustration only: canvas matches the bump poster layout; logo is a sharp <img> like the uploader preview.
   function renderMock() {
     if (!els.mock) return;
-    els.mockCollection.textContent = resolveCollectionTitle(els.collectionTitle.value, els.serverName.value || 'The Pirate Ship');
+    els.mockCollection.textContent = resolveCollectionTitle(els.collectionTitle.value, els.serverName.value);
     const font = brand.fontFamily || deps.defaultFontStack;
-    const sign = brand.signOffName || 'Captain Petra';
-    for (const [i, poster] of els.mock.querySelectorAll('.plexMockPoster-brand').entries()) {
-      poster.style.background = brand.colors.background;
-      poster.style.color = brand.colors.text;
-      poster.style.fontFamily = font;
-      poster.style.borderBottomColor = brand.colors.accent;
-      const art = poster.querySelector('.plexMockArt');
-      const img = document.createElement('img');
-      img.src = brand.logo && logoUrl ? logoUrl : './assets/example-pirate-dog.png';
-      img.alt = '';
-      art.replaceChildren(img);
-      poster.querySelector('.plexMockPosterTitle').textContent = MOCK_TITLES[i % MOCK_TITLES.length];
-      poster.querySelector('.plexMockPosterSign').textContent = sign;
-    }
+    const sign = (brand.signOffName || '').trim();
+    const logo = brand.logo && logoUrl ? logoUrl : null;
+    const base = {
+      signOff: sign,
+      logoUrl: logo,
+      logoAssetId: brand.logo?.assetId || null,
+      accent: DEFAULT_ACCENT,
+      colors: brand.colors,
+      fontFamily: font,
+      logoDom: true,
+    };
+    void (async () => {
+      for (const [i, slot] of els.mock.querySelectorAll('.plexMockPoster-brand').entries()) {
+        const canvas = slot.querySelector('.plexMockCanvas');
+        if (!canvas) continue;
+        let w = posterRenderWidth(canvas);
+        if (w < 60) {
+          await new Promise((r) => requestAnimationFrame(r));
+          w = posterRenderWidth(canvas);
+        }
+        const layout = await drawArt(canvas, 'poster', { ...base, title: MOCK_TITLES[i % MOCK_TITLES.length], width: w });
+        syncMockLogo(slot, logo, layout);
+      }
+    })();
   }
 
   function renderLogo() {
@@ -337,19 +394,19 @@ export function initBrandUi(deps) {
     { title: 'Storage Mode', summaryFrom: '#storageSummary', node: '#storageBody' },
     {
       title: 'Your Plex server',
-      summary: "This brands the Plex server your viewers watch, not the Ahoy server. Name it; the name goes in the title of the announcements collection they see on Plex Home.",
+      summary: "This brands the Plex server your viewers watch, not the Ahoy server. Its name is required: it goes in the title of the announcements collection they see on Plex Home.",
       node: '#brandGroupIdentity',
       mock: true,
     },
     {
       title: 'Logo and colors',
-      summary: 'Add your Plex server\'s logo or mascot. Ahoy picks colors from it for the bumps and posters your viewers see; change any of them.',
+      summary: 'Optionally add your Plex server\'s logo or mascot. Ahoy picks colors from it for the bumps and posters your viewers see; change any of them.',
       node: '#brandGroupLook',
       mock: true,
     },
     {
       title: 'Font and sign-off',
-      summary: 'Pick the font your announcements start with, and the name your viewers see at the end of them.',
+      summary: 'Pick the font your announcements start with. The sign-off name is optional; Add outro card puts it on a closing card, with your logo.',
       node: '#brandGroupType',
       mock: true,
     },
@@ -400,22 +457,29 @@ export function initBrandUi(deps) {
     (first || wizard.title).focus({ preventScroll: true });
   }
 
-  function stepBlocked() {
-    return !wizard.root.hidden && STEPS[step].node === '#storageBody' && !!deps.storageStepBlocked?.();
+  // Which required field holds up the current step, if any.
+  function stepBlocker() {
+    if (wizard.root.hidden) return null;
+    const node = STEPS[step].node;
+    if (node === '#storageBody' && deps.storageStepBlocked?.()) return 'storage';
+    if (node === '#brandGroupIdentity' && serverNameMissing()) return 'serverName';
+    return null;
   }
 
-  // Ahoy server mode can't move on without a saved output folder. Next stays focusable (so its
-  // tooltip still explains why) but does nothing.
+  // Ahoy server mode can't move on without a saved output folder, and no step moves past a blank
+  // server name. Next stays focusable (so its tooltip still explains why) but does nothing.
   function refreshStepGate() {
-    const blocked = stepBlocked();
+    const blocker = stepBlocker();
     const last = step === STEPS.length - 1;
-    wizard.next.setAttribute('aria-disabled', blocked ? 'true' : 'false');
-    wizard.next.classList.toggle('btn-blocked', blocked);
-    setHelp(wizard.next, blocked
+    wizard.next.setAttribute('aria-disabled', blocker ? 'true' : 'false');
+    wizard.next.classList.toggle('btn-blocked', !!blocker);
+    setHelp(wizard.next, blocker === 'storage'
       ? 'Save an output folder first, or choose Browser only if you don\'t want to set up the server.'
-      : last
-        ? 'Finish setup. Everything is saved; change it any time in Settings.'
-        : 'Go to the next step. Changes are already saved.');
+      : blocker === 'serverName'
+        ? 'Enter your Plex server\'s name first. It titles the announcements collection your viewers see.'
+        : last
+          ? 'Finish setup. Everything is saved; change it any time in Settings.'
+          : 'Go to the next step. Changes are already saved.');
   }
 
   async function closeWizard({ finished }) {
@@ -453,9 +517,10 @@ export function initBrandUi(deps) {
   }
 
   wizard.next.addEventListener('click', () => {
-    if (stepBlocked()) {
+    const blocker = stepBlocker();
+    if (blocker) {
       refreshStepGate();
-      document.querySelector('#settingsOutputFolder')?.focus();
+      (blocker === 'serverName' ? els.serverName : document.querySelector('#settingsOutputFolder'))?.focus();
       return;
     }
     if (step < STEPS.length - 1) showStep(step + 1);
@@ -468,6 +533,15 @@ export function initBrandUi(deps) {
   function getBrand() {
     if (!saved) return null;
     return { ...brand, colors: { ...brand.colors }, logoUrl: logoMissing ? null : logoUrl };
+  }
+
+  let mockResizeTimer = null;
+  if (els.mock && typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      if (mockResizeTimer) clearTimeout(mockResizeTimer);
+      mockResizeTimer = setTimeout(() => renderMock(), 80);
+    });
+    ro.observe(els.mock);
   }
 
   return {

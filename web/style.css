@@ -1005,6 +1005,8 @@ code{
 .libTileMeta{ font-size:11px; color:var(--muted); margin-top:2px; }
 .libTileActions{ display:flex; gap:12px; padding:2px 10px 6px; }
 .libTileActions .btn.linkish{ padding-top:6px; padding-bottom:6px; }
+.libBuiltInTag{ display:inline-block; margin:6px 0 2px; padding:2px 8px; border:1px solid var(--border); border-radius:999px; font-size:11px; font-weight:700; color:var(--muted); outline:none; }
+.libBuiltInTag:focus-visible{ box-shadow:0 0 0 2px #fff; }
 .btn.libDanger:hover:not(:disabled){ color:#ff8a8a; }
 .libTilePick{
   display:flex;
@@ -1174,7 +1176,9 @@ ul.settingsLead li::marker{ color:var(--muted); }
 .settingsStatus-ok{ color:#9ae6a8; }
 #settingsOutputRequired{ margin:6px 0 0; }
 #settingsOutputTest{ margin:8px 0 0; }
-.settingsField input.settingsInvalid{ border-color:#ff6b6b; box-shadow:0 0 0 1px #ff6b6b; }
+.settingsField input.settingsInvalid, .brandGroup input.settingsInvalid{ border-color:#ff6b6b; box-shadow:0 0 0 1px #ff6b6b; }
+.brandRequired{ display:block; margin:6px 0 0; }
+.brandRequired[hidden]{ display:none; }
 .settingsStatusLabel{ margin:12px 0 0; }
 @media (max-width: 720px){
   .appNav{ order:3; flex-basis:100%; }
@@ -1386,22 +1390,16 @@ ul.settingsLead li::marker{ color:var(--muted); }
 .plexMockRow-dim{ height:26px; overflow:hidden; }
 .plexMockPoster{ aspect-ratio:2 / 3; border-radius:6px; overflow:hidden; }
 .plexMockPoster-other{ background:linear-gradient(180deg, #343a40, #24282c); }
-.plexMockPoster-brand{
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:center;
-  gap:4px;
-  padding:6px;
-  text-align:center;
-  border-bottom:3px solid transparent;
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+.plexMockPoster-brand{ padding:0; background:#000; }
+.plexMockArt{ position:relative; display:block; width:100%; height:100%; }
+.plexMockCanvas{ display:block; width:100%; height:100%; }
+.plexMockLogo{
+  position:absolute;
+  object-fit:contain;
+  object-position:center bottom;
+  pointer-events:none;
 }
-.plexMockArt{ width:60%; aspect-ratio:1; display:flex; align-items:center; justify-content:center; }
-.plexMockArt:empty{ display:none; }
-.plexMockArt img{ max-width:100%; max-height:100%; object-fit:contain; }
-.plexMockPosterTitle{ font-size:10px; font-weight:700; line-height:1.15; }
-.plexMockPosterSign{ font-size:8px; opacity:.75; }
+.plexMockLogo[hidden]{ display:none !important; }
 .storageSetup[hidden]{ display:none; }
 .settingsSubsection{ border-top:1px solid var(--border); margin-top:16px; padding-top:14px; }
 .settingsSubsection[hidden]{ display:none; }
@@ -1410,3 +1408,20 @@ ul.settingsLead li::marker{ color:var(--muted); }
   .storageModes{ grid-template-columns:1fr; }
 }
 #setupTitle:focus{ outline:none; }
+
+/* Plex tab (options panel) */
+.artControls{ max-width:640px; margin-bottom:14px; }
+.artSummaryField{ display:flex; flex-direction:column; gap:6px; max-width:640px; margin-top:14px; font-size:12px; color:var(--muted); }
+.artSummaryField textarea{ min-height:72px; resize:vertical; }
+.artPreviews{ display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
+.artItem{ margin:0; display:flex; flex-direction:column; gap:8px; min-width:0; width:200px; max-width:100%; }
+.artFrame{ position:relative; width:100%; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:#000; outline:none; }
+.artFrame:focus-visible{ box-shadow:0 0 0 2px #fff; }
+.artFrame-poster{ aspect-ratio:2/3; }
+.artFrame canvas, .artFrame img{ display:block; width:100%; height:100%; }
+.artFrame img{ object-fit:contain; }
+.artFrame [hidden], .artButtons [hidden]{ display:none !important; }
+.artItem figcaption{ display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; }
+.artName{ font-weight:600; font-size:13px; }
+.artStatus{ margin:0; }
+.artButtons{ display:flex; flex-wrap:wrap; gap:8px; }

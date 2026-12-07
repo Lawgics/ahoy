@@ -2,6 +2,7 @@ import * as storage from './storage.js';
 import { initLibraryUi, toast, describeUploadErrors } from './library-ui.js';
 import { initHelp, setHelp } from './help.js';
 import { initBrandUi } from './brand-ui.js';
+import { initArtworkUi, makeZip } from './artwork.js';
 import { DEFAULT_COLORS, DEFAULT_SIGN_OFF_NAME } from './brand.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -25,6 +26,7 @@ const stageSummary = $('#stageSummary');
 const STAGE_SUMMARY_PREVIEW = stageSummary?.textContent || '';
 const STAGE_SUMMARY_EXPORTED = 'This is the actual exported video, exactly as it was saved. Click Back to editor to keep editing.';
 const btnAdd = $('#btnAdd');
+const btnAddOutro = $('#btnAddOutro');
 const btnLoadExample = $('#btnLoadExample');
 const btnClear = $('#btnClear');
 const btnTemplates = $('#btnTemplates');
@@ -120,6 +122,7 @@ let audioSource = null;
 let serverSettings = null;
 let libraryUi = null;
 let brandUi = null;
+let artworkUi = null;
 let currentView = 'bumps';
 let exportResultUrl = null;
 let canvasTextEditEl = null;
@@ -870,13 +873,37 @@ function hexToRgba(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
-const EXAMPLE_LOGO_SRC = './assets/example-pirate-dog.png';
 // The brand the bump's cards were last built or updated with, so Apply can find the sign-off
 // and logo cards it put there.
 let bumpBrand = null;
 
 function snapshotBrand(brand) {
   return brand ? { signOffName: brand.signOffName || '', logoAssetId: brand.logo?.assetId || null } : null;
+}
+
+const OUTRO_FALLBACK_TEXT = 'Enjoy!';
+const OUTRO_LOGO_SCALE = 56;
+
+// An ordinary card prefilled from the brand: the logo with the sign-off name under it, either one
+// alone (the name centered), or "Enjoy!" when neither is set.
+function makeOutroCard(brand) {
+  const name = (brand?.signOffName || '').trim();
+  const hasLogo = !!(brand?.logo && brand.logoUrl);
+  const card = { text: '', duration: 3.5, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false }, image: null };
+  if (hasLogo && name) {
+    card.text = name;
+    card.pos = { preset: 'custom', x: 0.5, y: 0.80, dvd: false };
+    card.fontSize = 44;
+  } else if (!hasLogo) {
+    card.text = name || OUTRO_FALLBACK_TEXT;
+  }
+  if (hasLogo) {
+    attachCardImageSource(card, { url: brand.logoUrl, name: brand.logo.name, assetId: brand.logo.assetId }, {
+      scale: OUTRO_LOGO_SCALE, pos: { preset: 'center', x: 0.5, y: 0.5 },
+    });
+  }
+  if (!bumpBrand) bumpBrand = snapshotBrand(brand);
+  return card;
 }
 
 // Brand font and colors, plus the cards that carry the brand: any card whose text is a previous
@@ -1045,6 +1072,7 @@ async function serializeProject() {
     lastSelectedCardIndex,
     audio,
     background,
+    artwork: artworkUi?.serialize() || null,
   };
 }
 
@@ -1302,6 +1330,8 @@ async function applyProjectData(data, { mode = 'draft' } = {}) {
       clearAudio({ skipSave: true });
       if (hasAudio) restoreAudio(data.audio);
     }
+
+    if (!isTemplate) artworkUi?.restore(data.artwork).then(syncOptionTabDots);
 
     renderCardsUI();
     updateMeta();
@@ -1838,6 +1868,7 @@ function computeActiveCard(t) {
 }
 
 function refreshCanvasFromSettings() {
+  artworkUi?.render();
   if (isShowingExportResult()) returnToEditor();
   if (isPreviewing) {
     const t = clamp((performance.now() - previewStartMs) / 1000, 0, totalDuration());
@@ -2635,11 +2666,6 @@ function cloneCard(card) {
   return copy;
 }
 
-function setCardImageFromUrl(card, src, name, { scale = 58, pos = { preset: 'center', x: 0.5, y: 0.42 } } = {}) {
-  revokeCardImage(card);
-  return attachCardImageSource(card, { url: src, name }, { scale, pos });
-}
-
 function redrawIdle() {
   if (isPreviewing) return;
   drawFrame(getIdlePreviewTime());
@@ -2696,6 +2722,7 @@ function onDrop(toIdx, targetEl, e) {
   }
 
   renderCardsUI();
+  scheduleSaveProject();
   if (!isPreviewing) redrawIdle();
 }
 
@@ -3133,6 +3160,7 @@ function renderCardsUI() {
 
         renderCardsUI();
         updateMeta();
+        scheduleSaveProject();
         if (!isPreviewing) redrawIdle();
       });
     });
@@ -3154,6 +3182,15 @@ btnAdd.addEventListener('click', () => {
   if (!isPreviewing) redrawIdle();
 });
 
+btnAddOutro.addEventListener('click', () => {
+  if (isShowingExportResult()) returnToEditor();
+  cards.push(makeOutroCard(brandUi?.getBrand()));
+  selectedCardIndex = cards.length - 1;
+  renderCardsUI();
+  scheduleSaveProject();
+  if (!isPreviewing) redrawIdle();
+});
+
 function loadExampleCards() {
   if (isShowingExportResult()) returnToEditor();
   cards.forEach(revokeCardImage);
@@ -3166,29 +3203,12 @@ function loadExampleCards() {
       pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false },
     },
     { text: 'You\'ll be alright.', duration: 2.0, pos: { preset: 'center', x: 0.5, y: 0.5, dvd: false } },
-    {
-      text: brandUi?.getBrand()?.signOffName || DEFAULT_SIGN_OFF_NAME,
-      duration: 3.5,
-      // Leave a clear gap under the centered dog
-      pos: { preset: 'custom', x: 0.5, y: 0.80, dvd: false },
-      fontSize: 44,
-    },
   ];
   selectedCardIndex = null;
   lastSelectedCardIndex = 0;
   const brand = brandUi?.getBrand();
-  const logoCard = cards[4];
-  if (brand?.logo && brand.logoUrl) {
-    attachCardImageSource(logoCard, { url: brand.logoUrl, name: brand.logo.name, assetId: brand.logo.assetId }, {
-      scale: 56, pos: { preset: 'center', x: 0.5, y: 0.5 },
-    });
-  } else {
-    setCardImageFromUrl(logoCard, EXAMPLE_LOGO_SRC, 'pirate-dog.png', {
-      scale: 56,
-      pos: { preset: 'center', x: 0.5, y: 0.5 },
-    });
-  }
   bumpBrand = snapshotBrand(brand);
+  cards.push(makeOutroCard(brand));
   renderCardsUI();
   if (!isPreviewing) redrawIdle();
   scheduleSaveProject();
@@ -3694,6 +3714,8 @@ btnClearAll?.addEventListener('click', async () => {
   cards = [];
   selectedCardIndex = null;
   lastSelectedCardIndex = null;
+  artworkUi?.reset();
+  syncOptionTabDots();
   await clearProjectStorage();
   const brand = brandUi?.getBrand();
   if (brand) applyBrandStyle(brand, { save: false });
@@ -4030,11 +4052,21 @@ btnExport.addEventListener('click', async () => {
     let fileName = exportFileName(name);
     let savedNote = '';
     let outputPath = null;
+    let artFiles = [];
+    let art = null;
+    try {
+      setStatus('Making the poster and background...');
+      art = await artworkUi.exportFiles();
+    } catch (err) {
+      console.warn('Could not make artwork', err);
+      savedNote += ` The poster and background couldn't be made (${err?.message || err}).`;
+    }
     try {
       setStatus('Saving to Exports...');
-      const { export: saved, outputError } = await storage.saveExport(mp4, name);
+      const { export: saved, outputError } = await storage.saveExport(mp4, name, art);
       fileName = saved.fileName || fileName;
       outputPath = saved.outputPath || null;
+      artFiles = saved.artFiles || [];
       savedNote = ' Saved to Library → Exports.';
       if (outputError) savedNote += ` Output folder failed (${outputError}), so it was downloaded instead.`;
       if (currentView === 'library') libraryUi.renderExports();
@@ -4048,11 +4080,25 @@ btnExport.addEventListener('click', async () => {
     setProgress(1);
     // With an output folder the server copy is the deliverable; only download when it wasn't written there.
     if (outputPath) {
-      setStatus(`Done: saved ${fileName} to ${outputPath}. Download a copy from Library → Exports.`);
+      const withArt = artFiles.length ? `, with ${artFiles.join(' and ')} beside it` : '';
+      setStatus(`Done: saved ${fileName} to ${outputPath}${withArt}. Download a copy from Library → Exports.${savedNote}`);
       toast(`Saved ${fileName} to the output folder.`, {
         ms: 9000,
         action: { label: 'View in Exports', onClick: goToExports, help: 'Open Library → Exports, where you can download a copy of this export.' },
       });
+    } else if (art) {
+      // Unzipped into a Plex movie library, this is a ready "Title (Year)" folder.
+      const folder = fileName.replace(/\.mp4$/i, '');
+      const nfoName = fileName.replace(/\.mp4$/i, '.nfo');
+      const zipFiles = [
+        { name: `${folder}/${fileName}`, blob: mp4 },
+        { name: `${folder}/poster.${art.poster.ext}`, blob: art.poster.blob },
+      ];
+      if (art.nfo) zipFiles.push({ name: `${folder}/${nfoName}`, blob: art.nfo.blob });
+      const zip = await makeZip(zipFiles);
+      downloadBlob(zip, `${folder}.zip`);
+      const extras = art.nfo ? `, poster.${art.poster.ext}, and metadata` : ` and poster.${art.poster.ext}`;
+      setStatus(`Done: ${folder}.zip (the video${extras}).${savedNote}`);
     } else {
       downloadLink.click();
       setStatus(`Done: ${fileName}.${savedNote}`);
@@ -4082,7 +4128,7 @@ for (const el of [
   el.addEventListener('input',  () => { updateMeta(); refreshCanvasFromSettings(); scheduleSaveProject(); });
 }
 
-exportTitleEl?.addEventListener('input', () => { syncExportNameHint(); scheduleSaveProject(); });
+exportTitleEl?.addEventListener('input', () => { syncExportNameHint(); artworkUi?.render(); scheduleSaveProject(); });
 
 resolutionSel?.addEventListener('change', () => {
   scaleFontSizeOnResolutionChange();
@@ -4371,6 +4417,17 @@ function initLibrary() {
   });
 }
 
+function initArtwork() {
+  artworkUi = initArtworkUi({
+    getBumpTitle: () => getExportName().title,
+    getExportMeta: () => getExportName(),
+    getBrand: () => brandUi?.getBrand(),
+    getStyle: () => ({ background: bgColorEl.value, text: textColorEl.value, fontFamily: fontFamilyEl.value }),
+    chooseImage: (anchor, title) => acquireMedia(anchor, { kinds: ['image'], title }),
+    onChange: () => { syncOptionTabDots(); scheduleSaveProject(); },
+  });
+}
+
 function initBrand() {
   brandUi = initBrandUi({
     fillFontSelect,
@@ -4378,6 +4435,7 @@ function initBrand() {
     chooseImage: (anchor) => acquireMedia(anchor, { kinds: ['image'], title: 'Choose a logo or mascot' }),
     addFontsFromChoice: (anchor) => chooseFont(anchor, { setTextStyle: false }),
     renderOutputSettings: () => renderSettings(),
+    onBrandChanged: () => { artworkUi?.render(); },
     storageStepBlocked: outputFolderMissing,
     onSetupFinished(brand, before) {
       if (!brand) {
@@ -4392,7 +4450,7 @@ function initBrand() {
             setView('bumps');
             setStatus(describeBrandApply(applyBrandToBump(brand, { previous: [before] })));
           },
-          help: 'Also give the bump you have open your brand: font and colors, your logo in place of the example mascot or your old logo, and your sign-off name in place of the old one. Other cards and media are not changed.',
+          help: 'Also give the bump you have open your brand: font and colors, your logo in place of your old logo, and your sign-off name in place of the old one. Other cards and media are not changed.',
         },
       });
     },
@@ -4404,6 +4462,7 @@ async function initApp() {
   await storage.detectBackend();
   initLibrary();
   initBrand();
+  initArtwork();
   initOptionTabs();
   initFontPicker();
   try {
@@ -4489,6 +4548,7 @@ function setOptionTab(name, { focus = false } = {}) {
   document.querySelectorAll('.optionPanel').forEach((panel) => {
     panel.hidden = panel.dataset.panel !== tab.dataset.tab;
   });
+  if (tab.dataset.tab === 'artwork') artworkUi?.render();
   if (focus) tab.focus();
   try { localStorage.setItem(OPTION_TAB_KEY, tab.dataset.tab); } catch {}
 }
@@ -4497,6 +4557,7 @@ function syncOptionTabDots() {
   const dots = {
     audio: !!getAudioPersistSrc(),
     background: bg.type !== 'none',
+    artwork: !!artworkUi?.hasReplacement(),
   };
   for (const [name, on] of Object.entries(dots)) {
     const dot = document.querySelector(`.optionTabDot[data-dot="${name}"]`);

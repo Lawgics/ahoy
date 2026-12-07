@@ -101,6 +101,8 @@ const uploadTmpDir = path.join(dataDir, 'tmp');
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
 const MAX_FONT_BYTES = 10 * 1024 * 1024;
 const ID_RE = /^[0-9a-f-]{36}$/;
+// Library assets that ship with the web app (see BUILTIN_ASSETS in web/storage.js).
+const BUILTIN_ASSET_IDS = new Set(['builtin-petra']);
 
 const KIND_EXTS = {
   image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'],
@@ -532,7 +534,8 @@ function cleanBrand(raw, { touch = true } = {}) {
     brand[k] = String(raw[k] ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
   }
   const logo = raw.logo;
-  brand.logo = logo && ID_RE.test(String(logo.assetId || ''))
+  const logoId = String(logo?.assetId || '');
+  brand.logo = logo && (ID_RE.test(logoId) || BUILTIN_ASSET_IDS.has(logoId))
     ? { assetId: logo.assetId, name: String(logo.name || 'Logo').slice(0, 200) }
     : null;
   brand.palette = (Array.isArray(raw.palette) ? raw.palette : []).map(cleanHex).filter(Boolean).slice(0, 8);
@@ -716,6 +719,23 @@ async function claimOutputDir(folder, title, year) {
   throw new Error('Too many exports with this name.');
 }
 
+const ART_KINDS = ['poster'];
+const MAX_ART_BYTES = 50 * 1024 * 1024;
+
+// Plex reads poster.jpg as JPEG or PNG; the extension follows the file's real type.
+async function artExt(file) {
+  if (!file || file.size > MAX_ART_BYTES) return null;
+  const fh = await fs.open(file.path, 'r');
+  try {
+    const { buffer } = await fh.read(Buffer.alloc(8), 0, 8, 0);
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'jpg';
+    if (buffer.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+    return null;
+  } finally {
+    await fh.close();
+  }
+}
+
 function publicExport(e) {
   return {
     id: e.id,
@@ -727,13 +747,23 @@ function publicExport(e) {
     outputPath: e.outputPath || null,
     destination: e.destination || null,
     outputError: e.outputError || null,
+    artFiles: e.artFiles || [],
     url: `/api/exports/${e.id}/file`,
   };
 }
 
-app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, res) => {
-  const file = req.file;
-  if (!file) { res.status(400).json({ error: 'Missing video file.' }); return; }
+app.post('/api/exports', handleUpload(diskUpload.fields([
+  { name: 'video', maxCount: 1 }, { name: 'poster', maxCount: 1 }, { name: 'nfo', maxCount: 1 },
+])), async (req, res) => {
+  const file = req.files?.video?.[0];
+  const art = ART_KINDS.map((kind) => ({ kind, file: req.files?.[kind]?.[0] })).filter((a) => a.file);
+  const nfoFile = req.files?.nfo?.[0];
+  if (!file) {
+    for (const a of art) await removeQuietly(a.file.path);
+    await removeQuietly(nfoFile?.path);
+    res.status(400).json({ error: 'Missing video file.' });
+    return;
+  }
   const entry = {
     id: randomUUID(),
     title: cleanTitle(req.body?.title),
@@ -766,6 +796,26 @@ app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, r
           }
           entry.fileTitle = fileTitle;
           entry.outputPath = target;
+          entry.artFiles = [];
+          for (const a of art) {
+            const ext = await artExt(a.file);
+            if (!ext) continue;
+            try {
+              await fs.copyFile(a.file.path, path.join(dir, `${a.kind}.${ext}`), fsConstants.COPYFILE_EXCL);
+              entry.artFiles.push(`${a.kind}.${ext}`);
+            } catch (err) {
+              console.error(err);
+            }
+          }
+          if (nfoFile) {
+            const nfoName = `${fileTitle}.nfo`;
+            try {
+              await fs.copyFile(nfoFile.path, path.join(dir, nfoName), fsConstants.COPYFILE_EXCL);
+              entry.artFiles.push(nfoName);
+            } catch (err) {
+              console.error(err);
+            }
+          }
         } catch (err) {
           console.error(err);
           outputError = `Could not write to the output folder: ${err.code || err.message}`;
@@ -780,6 +830,9 @@ app.post('/api/exports', handleUpload(diskUpload.single('video')), async (req, r
     console.error(err);
     await removeQuietly(file.path);
     res.status(500).json({ error: 'Could not save export.' });
+  } finally {
+    for (const a of art) await removeQuietly(a.file.path);
+    await removeQuietly(nfoFile?.path);
   }
 });
 

@@ -186,6 +186,7 @@ export function initLibraryUi(deps) {
     const tile = el('div', { class: 'libTile', 'data-id': asset.id, 'data-kind': asset.kind });
     const name = el('div', { class: 'libTileName', text: asset.name, title: asset.name });
     const meta = el('div', { class: 'libTileMeta', text: assetMeta(asset) });
+    if (asset.builtIn) tile.classList.add('libTile-builtIn');
     if (onPick) {
       const btn = el('button', {
         type: 'button', class: 'libTilePick', 'aria-label': `Use ${asset.name}`, onclick: () => onPick(asset),
@@ -195,6 +196,15 @@ export function initLibraryUi(deps) {
       return tile;
     }
     tile.append(thumbFor(asset), el('div', { class: 'libTileInfo' }, [name, meta]));
+    if (asset.builtIn) {
+      tile.append(el('div', { class: 'libTileActions' }, [
+        el('span', {
+          class: 'libBuiltInTag', tabindex: '0', text: 'Built-in',
+          'data-help': `${asset.name} comes with Ahoy. Anyone can use it in bumps, templates or as a logo; it can't be renamed or deleted.`,
+        }),
+      ]));
+      return tile;
+    }
     tile.append(el('div', { class: 'libTileActions' }, [
       el('button', {
         type: 'button', class: 'btn small secondary linkish', text: 'Rename', onclick: () => renameAssetFlow(asset),
@@ -216,11 +226,12 @@ export function initLibraryUi(deps) {
       toast(`Could not load the Library: ${err.message}`, { error: true });
     }
     grid.replaceChildren(...assets.map((a) => assetTile(a)));
-    emptyEl.hidden = assets.length > 0;
-    if (!assets.length) {
+    const uploaded = assets.filter((a) => !a.builtIn).length;
+    emptyEl.hidden = uploaded > 0;
+    if (!uploaded) {
       emptyEl.querySelector('.libEmptyTitle').textContent = filter
-        ? `No ${KIND_LABEL[filter].toLowerCase()} files yet`
-        : 'Nothing here yet';
+        ? `No ${KIND_LABEL[filter].toLowerCase()} files ${assets.length ? 'uploaded ' : ''}yet`
+        : assets.length ? 'Nothing uploaded yet' : 'Nothing here yet';
     }
   }
 

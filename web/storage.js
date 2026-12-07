@@ -2,6 +2,8 @@
 // Uses the Ahoy server when one answers and its Storage Mode is "server", otherwise IndexedDB
 // in this browser. The draft always stays in this browser.
 
+import { BUILTIN_MASCOT_ID } from './brand.js';
+
 const DB_NAME = 'ahoy-draft-db';
 const DB_VERSION = 4;
 const DRAFT_STORE = 'draft';
@@ -41,6 +43,24 @@ export class StorageError extends Error {
 let backend = null; // 'server' | 'browser'
 let serverFound = false;
 const objectUrls = new Map();
+
+// Read-only files that ship with Ahoy and show in every Library.
+const BUILTIN_ASSETS = [{
+  id: BUILTIN_MASCOT_ID,
+  kind: 'image',
+  name: 'Captain Petra (example mascot)',
+  ext: 'png',
+  mime: 'image/png',
+  size: 927694,
+  createdAt: '2000-01-01T00:00:00.000Z',
+  url: './assets/example-pirate-dog.png',
+  builtIn: true,
+}];
+const builtinAsset = (id) => BUILTIN_ASSETS.find((a) => a.id === id) || null;
+
+export function isBuiltinAsset(id) {
+  return !!builtinAsset(id);
+}
 
 export function getBackend() {
   return backend;
@@ -254,17 +274,19 @@ function sortAssets(list) {
 
 export async function listAssets(kinds = []) {
   const want = Array.isArray(kinds) ? kinds : [kinds];
+  const builtins = BUILTIN_ASSETS.filter((a) => !want.length || want.includes(a.kind)).map((a) => ({ ...a }));
   if (isServer()) {
     const q = want.length ? `?kind=${encodeURIComponent(want.join(','))}` : '';
     const { assets } = await api(`/api/library${q}`);
-    return sortAssets(assets || []);
+    return [...sortAssets(assets || []), ...builtins];
   }
   const all = (await idb(LIBRARY_STORE, 'readonly', (s) => s.getAll())) || [];
-  return sortAssets(all.filter((a) => !want.length || want.includes(a.kind)).map(publicBrowserAsset));
+  return [...sortAssets(all.filter((a) => !want.length || want.includes(a.kind)).map(publicBrowserAsset)), ...builtins];
 }
 
 export async function getAsset(id) {
   if (!id) return null;
+  if (builtinAsset(id)) return { ...builtinAsset(id) };
   if (isServer()) {
     const list = await listAssets();
     return list.find((a) => a.id === id) || null;
@@ -276,6 +298,7 @@ export async function getAsset(id) {
 // Resolves a usable URL for an asset, or null when it no longer exists.
 export async function resolveAssetUrl(id) {
   if (!id) return null;
+  if (builtinAsset(id)) return builtinAsset(id).url;
   if (isServer()) {
     const res = await fetch(`/api/library/${encodeURIComponent(id)}/file`, { method: 'HEAD' }).catch(() => null);
     return res?.ok ? `/api/library/${id}/file` : null;
@@ -286,6 +309,11 @@ export async function resolveAssetUrl(id) {
 }
 
 export async function getAssetBlob(id) {
+  if (builtinAsset(id)) {
+    const res = await fetch(builtinAsset(id).url);
+    if (!res.ok) throw new StorageError('Library file not found.', res.status);
+    return res.blob();
+  }
   if (isServer()) {
     const res = await fetch(`/api/library/${encodeURIComponent(id)}/file`);
     if (!res.ok) throw new StorageError('Library file not found.', res.status);
@@ -341,6 +369,7 @@ export async function uploadAssets(files) {
 }
 
 export async function renameAsset(id, name) {
+  if (builtinAsset(id)) throw new StorageError("Built-in files can't be renamed.", 403);
   const clean = cleanName(name, '');
   if (!clean) throw new StorageError('A name is required.', 400);
   if (isServer()) {
@@ -355,6 +384,7 @@ export async function renameAsset(id, name) {
 }
 
 export async function deleteAsset(id) {
+  if (builtinAsset(id)) throw new StorageError("Built-in files can't be deleted.", 403);
   if (isServer()) {
     try {
       await api(`/api/library/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -495,12 +525,18 @@ function exportFileName(e) {
   return `${e.title} (${e.year}).mp4`;
 }
 
-export async function saveExport(blob, { title, year }) {
+// `art` is { poster: { blob, ext } }; only the server keeps it beside the video in the output folder.
+export async function saveExport(blob, { title, year }, art = null) {
   if (isServer()) {
     const fd = new FormData();
     fd.append('title', title);
     fd.append('year', String(year));
     fd.append('video', blob, 'bump.mp4');
+    if (art?.poster) fd.append('poster', art.poster.blob, `poster.${art.poster.ext}`);
+    if (art?.nfo) {
+      const nfoName = exportFileName({ title, year }).replace(/\.mp4$/i, '.nfo');
+      fd.append('nfo', art.nfo.blob, nfoName);
+    }
     return api('/api/exports', { method: 'POST', body: fd });
   }
   const entry = {

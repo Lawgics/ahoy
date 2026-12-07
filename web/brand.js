@@ -25,10 +25,20 @@ export function normalizeBrand(raw) {
   delete b.ownerName;
   delete b.signOff;
   delete b.signOffTag;
+  // Older versions filled in the example sign-off and mascot; those mean "not set".
+  if (String(b.signOffName || '').trim() === DEFAULT_SIGN_OFF_NAME) b.signOffName = '';
+  if (isLegacyExampleLogo(b.logo)) b.logo = null;
   b.colors = { ...DEFAULT_COLORS, ...(raw?.colors || {}) };
   b.palette = Array.isArray(raw?.palette) ? raw.palette.slice(0, 8) : [];
   if (!b.collectionTitle) b.collectionTitle = DEFAULT_COLLECTION_TITLE;
   return b;
+}
+
+export const BUILTIN_MASCOT_ID = 'builtin-petra';
+
+function isLegacyExampleLogo(logo) {
+  if (!logo || logo.assetId === BUILTIN_MASCOT_ID) return false;
+  return !logo.assetId || /(^|[^a-z])(example-)?pirate-dog(\.png)?$/i.test(String(logo.name || ''));
 }
 
 export function resolveCollectionTitle(template, serverName) {
